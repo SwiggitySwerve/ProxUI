@@ -93,7 +93,10 @@ function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
       onCancel={() => void flows.cancelAuth(card.id)}
       onCallbackChange={(value) => flows.setCallbackInput(card.id, value)}
       onCallbackSubmit={() => void flows.submitCallback(card.id)}
-      onViewAuthFiles={() => navigate('/auth-files')}
+      onViewAuthFiles={() => {
+        close();
+        navigate('/auth-files');
+      }}
       onClose={close}
     />
   );

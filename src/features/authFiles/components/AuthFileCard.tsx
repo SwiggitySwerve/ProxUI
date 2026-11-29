@@ -113,9 +113,12 @@ export function AuthFileCard(props: AuthFileCardProps) {
   const typeLabel = getTypeLabel(t, providerKey);
   const typeColor = getTypeColor(providerKey, resolvedTheme);
   // "Sign in again" opens the provider's sign-in here, as on Quota Management; a provider with no
-  // built-in sign-in falls back to the OAuth page. A Claude file signs in with "anthropic".
+  // built-in sign-in falls back to the OAuth page. A Claude file signs in with "anthropic". The raw
+  // type, not the display alias: a `grok` plugin is not xAI.
   const signInCard = OAUTH_PROVIDERS.find(
-    (card) => canonicalCredentialProvider(card.id) === canonicalCredentialProvider(providerKey)
+    (card) =>
+      canonicalCredentialProvider(card.id) ===
+      canonicalCredentialProvider(String(file.type ?? file.provider ?? ''))
   );
   // The source provider remounts every card on a new session, so a click never outlives its hub.
   const [signInCount, setSignInCount] = useState(0);

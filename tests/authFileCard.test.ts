@@ -97,7 +97,7 @@ describe('auth file card sign-in expiry', () => {
   test('an expired sign-in offers a way to sign in again, from the warning itself', () => {
     const warning = source.split('{statusWarning && (')[1].split('<AuthFileCooldownSection')[0];
     expect(warning).toContain("statusWarning.kind === 'signin_expired'");
-    // The provider's sign-in opens from the click itself, on this credential's hub.
+    // The provider's sign-in opens from the click itself.
     expect(warning).toContain('onClick={startSignIn}');
     // A provider with no built-in sign-in still goes to OAuth Login, which names the hub.
     expect(warning).toContain('to={oauthPath(session.owner.instanceId)}');
@@ -112,6 +112,25 @@ describe('auth file card sign-in expiry', () => {
     expect(source).toContain('session={session}');
     expect(source).toContain('request={signInCount}');
     expect(source).toContain('tab={signInTab}');
+  });
+
+  test('only a built-in credential type gets the built-in sign-in', () => {
+    // The display alias folds a `grok` plugin onto xAI; the raw type keeps it on OAuth Login.
+    const lookup = source.split('const signInCard = ')[1].split(';')[0];
+    expect(lookup).toContain(
+      "canonicalCredentialProvider(String(file.type ?? file.provider ?? ''))"
+    );
+    expect(lookup).not.toContain('providerKey');
+  });
+
+  test('"View Auth Files" closes the sign-in, even when already on Auth Files', () => {
+    const signIn = readFileSync(
+      new URL('../src/features/quotaPool/PoolSignIn.tsx', import.meta.url),
+      'utf8'
+    );
+    expect(signIn).toMatch(
+      /onViewAuthFiles=\{\(\) => \{\s+close\(\);\s+navigate\('\/auth-files'\);/
+    );
   });
 });
 
