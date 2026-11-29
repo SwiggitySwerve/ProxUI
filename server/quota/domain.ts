@@ -328,15 +328,31 @@ function recordedHistory(
   const times = sharedTimes
     ? [...sharedTimes]
     : [...new Set([...bucketTimes.values(), ...finalReadings])].sort((a, b) => a - b);
-  // Nothing reported in range, but a failing account's earlier reading stands in (e.g. a lone
-  // account that has needed re-auth for longer than the range): its held line spans the range.
+  // Nothing reported in range, but a failing account's reading from before it stands in (e.g. a
+  // lone account that has needed re-auth for longer than the range): its held line spans the
+  // range, stepping up at its window's reset if that falls inside.
   const end = Math.min(nowMs, toMs);
-  if (
-    !times.length &&
-    fromMs < end &&
-    active.some((a) => !a.disabled && failingSince(a, histories.get(a.id)!))
-  )
-    times.push(fromMs, end);
+  const carried =
+    times.length || fromMs >= end
+      ? []
+      : active.flatMap((a) => {
+          const history = histories.get(a.id)!;
+          const last = history[history.length - 1];
+          return !a.disabled &&
+            failingSince(a, history) &&
+            last.observedAtMs < fromMs &&
+            last.remainingPercent !== null
+            ? [last]
+            : [];
+        });
+  if (carried.length) {
+    const resets = carried.flatMap((last) =>
+      last.resetAtMs !== null && last.resetAtMs > fromMs && last.resetAtMs < end
+        ? [last.resetAtMs]
+        : []
+    );
+    times.push(...new Set([fromMs, ...resets.sort((a, b) => a - b), end]));
+  }
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {
