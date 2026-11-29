@@ -42,6 +42,9 @@ import { useCredentialInventoryStore, useSourceFiles } from '@/stores/useCredent
 import { sourceOwnerKey } from '@/services/api/sourceSession';
 import { signInExpired } from './model/signInExpired';
 import { oauthPath } from '@/features/oauth/oauthPath';
+import { PoolSignIn } from './PoolSignIn';
+import { OAUTH_PROVIDERS } from '@/features/oauth/providers';
+import { canonicalCredentialProvider } from '@/domain/providerSources/ownership';
 import { PoolChart } from './PoolChart';
 import { PoolGraph } from './PoolGraph';
 import { PoolGraphToggle } from './PoolGraphToggle';
@@ -323,6 +326,14 @@ export function PoolCard({
       .filter((account) => signInExpired(sourceFiles, pool.instanceId, pool.provider, account))
       .map((account) => account.id)
   );
+  // "Sign in again" opens the provider's sign-in here, on the pool's own hub. Without a built-in
+  // sign-in or a ready hub it falls back to the OAuth page.
+  // A Claude pool signs in with the OAuth provider "anthropic".
+  const signInCard = OAUTH_PROVIDERS.find(
+    (card) => canonicalCredentialProvider(card.id) === pool.provider
+  );
+  const signInSession = sourceView?.status === 'ready' ? sourceView.session : null;
+  const [signInRequest, setSignInRequest] = useState(0);
   // The accounts holding the total back. The notice counts them and its action shows them in
   // the list, instead of naming masked addresses that wrap badly.
   const affectedAccounts =
@@ -1214,9 +1225,19 @@ export function PoolCard({
                   {signInExpiredIds.has(account.id) && (
                     <p className={styles.stateNote} data-state="stale" role="status">
                       {t('quota_pool.signin_expired_detail')}
-                      <Link className={styles.noteAction} to={oauthPath(pool.instanceId ?? '')}>
-                        {t('quota_pool.signin_again')}
-                      </Link>
+                      {signInCard && signInSession ? (
+                        <button
+                          type="button"
+                          className={styles.noteAction}
+                          onClick={() => setSignInRequest((count) => count + 1)}
+                        >
+                          {t('quota_pool.signin_again')}
+                        </button>
+                      ) : (
+                        <Link className={styles.noteAction} to={oauthPath(pool.instanceId ?? '')}>
+                          {t('quota_pool.signin_again')}
+                        </Link>
+                      )}
                     </p>
                   )}
                   {/* The page lays out its own sections as three cards: Usage (with the burn rate
@@ -1320,6 +1341,9 @@ export function PoolCard({
           <p className={styles.renewalCaveat}>{t('quota_pool.billing_estimate_caveat')}</p>
         )}
       </section>
+      {signInRequest > 0 && signInCard && signInSession && (
+        <PoolSignIn session={signInSession} card={signInCard} request={signInRequest} />
+      )}
     </article>
   );
 }

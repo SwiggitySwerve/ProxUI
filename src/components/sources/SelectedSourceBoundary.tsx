@@ -35,7 +35,14 @@ export function SelectedSourceBoundary({ children }: { children: ReactNode }) {
   );
 }
 
-function SourceDestination({ session, children }: { session: SourceSession; children: ReactNode }) {
+/** Scopes source-owned components (e.g. a sign-in) to one hub session. */
+export function SourceDestination({
+  session,
+  children,
+}: {
+  session: SourceSession;
+  children: ReactNode;
+}) {
   const lease = useSourceLease(session);
   return (
     <SelectedSourceContext.Provider value={lease.session}>

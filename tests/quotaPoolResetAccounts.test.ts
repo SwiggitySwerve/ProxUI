@@ -239,7 +239,19 @@ describe('pool card reads the sign-in state it shows', () => {
     expect(card).toContain('}, [sourceOwnerId, errorIds]);');
     expect(card).not.toContain('ensureLoaded(sourceOwner)');
   });
-  test("signing in again opens OAuth Login on the pool's own hub", () => {
+  test("signing in again starts the provider's sign-in on this page, on the pool's own hub", () => {
+    const signIn = readFileSync(
+      new URL('../src/features/quotaPool/PoolSignIn.tsx', import.meta.url),
+      'utf8'
+    );
+    expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
+    expect(card).toContain('onClick={() => setSignInRequest((count) => count + 1)}');
+    expect(card).toContain(
+      '<PoolSignIn session={signInSession} card={signInCard} request={signInRequest} />'
+    );
+    expect(signIn).toContain('<SourceDestination session={props.session}>');
+    expect(signIn).toContain('if (!state.status) void flows.startAuth(card.id);');
+    // Without a built-in sign-in or a ready hub, it still opens OAuth Login on that hub.
     expect(card).toContain("to={oauthPath(pool.instanceId ?? '')}");
   });
   test('the status line stays visible on an expired sign-in row at every width', () => {
