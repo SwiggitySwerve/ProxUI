@@ -312,6 +312,23 @@ describe('dashboard evidence and privacy', () => {
     expect(pool.nextResetGainPoints).toBe(60);
     expect(pool.resets[0]).toEqual({ atMs: soon, gainPoints: 60 });
   });
+  test('failing accounts read before the range step at each reset, up to the last point', () => {
+    const before = Date.UTC(2026, 9, 23);
+    const first = now - 5 * 60_000;
+    const read = (accountId: string, resetAtMs: number) =>
+      sample(before, 40, { accountId, resetAtMs });
+    const view = dashboard(
+      [account('a', { lastErrorAtMs: now }), account('b', { lastErrorAtMs: now })],
+      [read('a', first), read('b', now)]
+    );
+    for (const recorded of [view.pools[0].recorded, view.combined!.all!.series!.recorded]) {
+      const at = (atMs: number) => recorded.find((p) => p.atMs === atMs)?.remainingPoints;
+      expect(at(first - 1)).toBe(80);
+      expect(at(first)).toBe(140);
+      expect(at(now - 1)).toBe(140);
+      expect(at(now)).toBe(200);
+    }
+  });
   test('a failing account with no balance to stand in still withholds the forecast', () => {
     const samples = [sample(now - 600_000, 60), sample(now, 50)];
     const pool = dashboard([account('a'), account('b', { lastErrorAtMs: now })], samples).pools[0];
