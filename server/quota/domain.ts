@@ -415,7 +415,13 @@ function buildPool(
             (!latest ||
               (account.lastErrorAtMs >= latest.observedAtMs &&
                 nowMs - latest.observedAtMs > STALE_MS))
-          ? 'error'
+          ? // Still listed but its polls fail (e.g. needs re-auth): its last successful answer
+            // still proves it has no limit in this window.
+            nowMs - account.lastSeenAtMs <= STALE_MS &&
+            latest?.remainingPercent === null &&
+            lacksFiveHourLimit(account)
+            ? 'no-limit'
+            : 'error'
           : nowMs - account.lastSeenAtMs > STALE_MS ||
               (latest && nowMs - latest.observedAtMs > STALE_MS)
             ? 'stale'

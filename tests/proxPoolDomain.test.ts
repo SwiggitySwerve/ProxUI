@@ -501,6 +501,16 @@ describe('accounts without a five-hour limit', () => {
     ).pools[0];
     expect(pool.accounts[0].status).toBe('stale');
   });
+  test('an account still listed whose polls fail (needs re-auth) keeps its proven no-limit', () => {
+    const old = now - STALE_MS - 1;
+    const view = dashboard(
+      [account('u', { plan: 'default_claude_max_20x', lastErrorAtMs: now })],
+      [fiveHour('u', null, old)],
+      { window: 'five-hour' }
+    );
+    expect(view.pools[0].accounts[0].status).toBe('no-limit');
+    expect(view.pools[0].forecastState).toBe('no-limit');
+  });
 });
 
 describe('Codex accounts whose provider reports only a weekly window', () => {
@@ -581,6 +591,14 @@ describe('Codex accounts whose provider reports only a weekly window', () => {
       [weekly('c', old), missingFiveHour('c', old)]
     ));
     expect(stale.accounts[0].status).toBe('stale');
+  });
+  test('an account still listed whose polls fail keeps its proven weekly-only answer', () => {
+    const old = now - STALE_MS - 1;
+    const pool = codexPool(
+      view([codex('c', { lastErrorAtMs: now })], [weekly('c', old), missingFiveHour('c', old)])
+    );
+    expect(pool.accounts[0].status).toBe('no-limit');
+    expect(pool.forecastState).toBe('no-limit');
   });
   test('a later five-hour reading supersedes an earlier weekly-only one', () => {
     const pool = codexPool(view(
