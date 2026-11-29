@@ -97,10 +97,21 @@ describe('auth file card sign-in expiry', () => {
   test('an expired sign-in offers a way to sign in again, from the warning itself', () => {
     const warning = source.split('{statusWarning && (')[1].split('<AuthFileCooldownSection')[0];
     expect(warning).toContain("statusWarning.kind === 'signin_expired'");
-    // OAuth Login signs in on the hub it is given, so the link names this credential's hub.
+    // The provider's sign-in opens from the click itself, on this credential's hub.
+    expect(warning).toContain('onClick={startSignIn}');
+    // A provider with no built-in sign-in still goes to OAuth Login, which names the hub.
     expect(warning).toContain('to={oauthPath(session.owner.instanceId)}');
     expect(warning).toContain("{t('quota_pool.signin_again')}");
     expect(styles).toContain('.warningAction {');
+  });
+
+  test('signing in again opens the sign-in here, not on the OAuth Login page', () => {
+    expect(source).toContain('const signInTab = usePendingTab(session);');
+    expect(source).toMatch(/signInTab\.open\(count\);\s+setSignInCount\(count\);/);
+    expect(source).toContain('<PoolSignIn');
+    expect(source).toContain('session={session}');
+    expect(source).toContain('request={signInCount}');
+    expect(source).toContain('tab={signInTab}');
   });
 });
 
