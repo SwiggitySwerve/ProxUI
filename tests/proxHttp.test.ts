@@ -136,6 +136,117 @@ describe('quota history HTTP boundary', () => {
     expect(response.status).toBe(200);
     expect((await response.json()).pools[0].forecastState).toBe('ready');
   });
+  /** Ultra accounts on one hub; `failing` last reported five days ago (by default), before the chart range. */
+  const outage = (
+    withHealthy: boolean,
+    resetAtMs = Date.UTC(2026, 9, 29),
+    failingReadAtMs = Date.UTC(2026, 9, 22)
+  ) => {
+    const f = fixture();
+    const now = Date.UTC(2026, 9, 27);
+    const ultra = (id: string, lastErrorAtMs: number | null) => ({
+      id,
+      provider: 'claude',
+      name: id,
+      email: null,
+      plan: 'default_claude_max_20x',
+      disabled: false,
+      retired: false,
+      lastSeenAtMs: now,
+      lastErrorAtMs,
+    });
+    f.store.listAccounts = () => [
+      ...(withHealthy ? [ultra('healthy', null)] : []),
+      ultra('failing', now - 60_000),
+    ];
+    const reading = (
+      accountId: string,
+      window: string,
+      observedAtMs: number,
+      remaining: number | null
+    ) => ({
+      accountId,
+      window,
+      observedAtMs,
+      remainingPercent: remaining,
+      resetAtMs: remaining === null ? null : resetAtMs,
+      periodHours: remaining === null ? null : 168,
+    });
+    const all = [
+      ...(withHealthy ? [60, 50] : []).flatMap((remaining, index) => {
+        const at = now - (1 - index) * 600_000;
+        return [
+          reading('healthy', 'weekly', at, remaining),
+          reading('healthy', 'five-hour', at, null),
+        ];
+      }),
+      reading('failing', 'weekly', failingReadAtMs, 40),
+      reading('failing', 'five-hour', failingReadAtMs, null),
+    ];
+    f.store.listSamples = ((fromMs: number, toMs: number, window: string) =>
+      all.filter(
+        (s) => s.window === window && s.observedAtMs >= fromMs && s.observedAtMs <= toMs
+      )) as unknown as QuotaStore['listSamples'];
+    f.store.latestSamples = (() =>
+      all.filter(
+        (s) =>
+          !all.some(
+            (o) =>
+              o.accountId === s.accountId &&
+              o.window === s.window &&
+              o.observedAtMs > s.observedAtMs
+          )
+      )) as unknown as QuotaStore['latestSamples'];
+    f.store.firstSampleTimes = ((window: string) => {
+      const first = new Map<string, number>();
+      for (const s of all)
+        if (s.window === window)
+          first.set(s.accountId, Math.min(first.get(s.accountId) ?? Infinity, s.observedAtMs));
+      return first;
+    }) as unknown as QuotaStore['firstSampleTimes'];
+    return f;
+  };
+  test('an account failing for longer than the chart range keeps its last reading', async () => {
+    const f = outage(true);
+    const weekly = (await f.request('/v1/pools').json()).pools[0];
+    expect(weekly.accounts.map((a: { status: string }) => a.status)).toEqual(['error', 'ok']);
+    expect(weekly.remainingPoints).toBe((40 + 50) * 20);
+    expect(weekly.recorded.at(-1).remainingPoints).toBe((40 + 50) * 20);
+    expect(weekly.projected.length).toBeGreaterThan(0);
+    const fiveHour = (await f.request('/v1/pools?window=five-hour').json()).pools[0];
+    expect(fiveHour.forecastState).toBe('no-limit');
+  });
+  test('a lone account failing for longer than the chart range keeps its history drawn', async () => {
+    const body = await outage(false).request('/v1/pools').json();
+    const weekly = body.pools[0];
+    expect(weekly.remainingPoints).toBe(40 * 20);
+    expect(weekly.recorded.length).toBeGreaterThan(0);
+    expect(
+      weekly.recorded.every((p: { remainingPoints: number }) => p.remainingPoints === 800)
+    ).toBe(true);
+    expect(body.combined.all.series.recorded.length).toBeGreaterThan(0);
+  });
+  test('a lone failing account steps up at its reset, where it happened', async () => {
+    // Mid-range, and five minutes after the range starts (no gap fill before it).
+    for (const reset of [Date.UTC(2026, 9, 25), Date.UTC(2026, 9, 24, 0, 5)]) {
+      const { pools } = await outage(false, reset).request('/v1/pools').json();
+      const recorded: { atMs: number; remainingPoints: number }[] = pools[0].recorded;
+      expect(recorded.filter((p) => p.atMs < reset).every((p) => p.remainingPoints === 800)).toBe(
+        true
+      );
+      expect(recorded.filter((p) => p.atMs >= reset).every((p) => p.remainingPoints === 2000)).toBe(
+        true
+      );
+      expect(recorded.find((p) => p.atMs === reset - 1)?.remainingPoints).toBe(800);
+      expect(recorded.find((p) => p.atMs === reset)?.remainingPoints).toBe(2000);
+    }
+  });
+  test('a range that ends before the failing account first reported draws no line', async () => {
+    // Its only reading is two days old; the view two weeks back ends before it.
+    const f = outage(false, undefined, Date.UTC(2026, 9, 25));
+    const { pools } = await f.request('/v1/pools?offsetDays=-14').json();
+    expect(pools[0].recorded).toEqual([]);
+  });
   test('authentication runs before disclosure and refresh work', () => {
     const f = fixture();
     expect(f.request('/v1/pools?reveal=true', false).status).toBe(401);

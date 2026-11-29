@@ -36,3 +36,21 @@ export function weeklyOnlyAccountIds(
   }
   return ids;
 }
+
+/**
+ * The window's samples in range, plus each account's latest one from before `fromMs` when it has
+ * none in range: an account whose polls have failed for longer than the chart range (e.g. it
+ * needs re-auth) keeps its last reading as a stand-in instead of turning the pool unknown.
+ */
+export function withEarlierLatest<
+  T extends { accountId: string; window: string; observedAtMs: number },
+>(inRange: readonly T[], latest: readonly T[], fromMs: number, window: string): T[] {
+  const present = new Set(inRange.map((sample) => sample.accountId));
+  return [
+    ...latest.filter(
+      (sample) =>
+        sample.window === window && sample.observedAtMs < fromMs && !present.has(sample.accountId)
+    ),
+    ...inRange,
+  ];
+}

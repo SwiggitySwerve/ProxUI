@@ -7,7 +7,7 @@ import type { CollectionState, DashboardOptions } from './quota/domain';
 import { parseResetClaimRequest, ResetClaimRefusal, type ResetClaims } from './quota/claims';
 import type { QuotaStore } from './quota/store';
 import { accountsVersion, buildAccounts } from './quota/accounts';
-import { weeklyOnlyAccountIds } from './quota/values';
+import { weeklyOnlyAccountIds, withEarlierLatest } from './quota/values';
 import { buildInventory, inventoryVersion, type InventorySourceStatus } from './quota/inventory';
 import type { ClaudeUsageSnapshot } from '../src/types/quota';
 import { DAY_MS, HOUR_MS, type InventoryChange } from './quota/types';
@@ -449,13 +449,19 @@ export function createHandler({
       );
       const firstSamples = store.firstSampleTimes(options.window);
       const accounts = store.listAccounts();
+      const latestSamples = store.latestSamples();
       return json({
         ...buildDashboard(
           accounts.map((account) => ({
             ...account,
             firstSampleAtMs: firstSamples.get(account.id) ?? null,
           })),
-          store.listSamples(fromMs, options.nowMs, options.window),
+          withEarlierLatest(
+            store.listSamples(fromMs, options.nowMs, options.window),
+            latestSamples,
+            fromMs,
+            options.window
+          ),
           options,
           {
             historyStartedAtMs: store.firstSampleAtMs(),
@@ -467,7 +473,7 @@ export function createHandler({
             windows: collector.windows,
             resets: collector.resets,
             billing: collector.billing,
-            weeklyOnly: weeklyOnlyAccountIds(store.latestSamples()),
+            weeklyOnly: weeklyOnlyAccountIds(latestSamples),
             discovery: {
               catalog: store.listProviderCatalog(),
               poolProfiles: store.listPoolProfiles(),
