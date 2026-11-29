@@ -43,6 +43,7 @@ import { sourceOwnerKey, type SourceSession } from '@/services/api/sourceSession
 import { signInExpired } from './model/signInExpired';
 import { oauthPath } from '@/features/oauth/oauthPath';
 import { PoolSignIn } from './PoolSignIn';
+import { usePendingTab } from './usePendingTab';
 import { OAUTH_PROVIDERS } from '@/features/oauth/providers';
 import { canonicalCredentialProvider } from '@/domain/providerSources/ownership';
 import { PoolChart } from './PoolChart';
@@ -336,15 +337,11 @@ export function PoolCard({
   // A click belongs to the hub session it was made on: a session that drops and comes back
   // never replays it.
   const [signIn, setSignIn] = useState<{ session: SourceSession; count: number } | null>(null);
-  // The tab a click opened, handed to the sign-in outside React state: once the provider's page
-  // loads, it is a cross-origin window that must not be inspected.
-  const signInTab = useRef<Window | null>(null);
+  // The provider's sign-in page loads in a tab the click opens; a tab still blank is closed when
+  // this card goes or the hub session changes.
+  const signInTab = usePendingTab(signInSession);
   const startSignIn = (session: SourceSession) => {
-    // Opened by the click itself, so the browser allows it; the provider's page loads in it once
-    // the hub returns the link. Its opener is cut so that page cannot reach this one.
-    const tab = window.open('', '_blank');
-    if (tab) tab.opener = null;
-    signInTab.current = tab;
+    signInTab.open();
     setSignIn((previous) => ({
       session,
       count: previous?.session === session ? previous.count + 1 : 1,
@@ -1362,11 +1359,7 @@ export function PoolCard({
           session={signIn.session}
           card={signInCard}
           request={signIn.count}
-          takeTab={() => {
-            const tab = signInTab.current;
-            signInTab.current = null;
-            return tab;
-          }}
+          tab={signInTab}
         />
       )}
     </article>
