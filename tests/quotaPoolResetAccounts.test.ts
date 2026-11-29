@@ -239,7 +239,31 @@ describe('pool card reads the sign-in state it shows', () => {
     expect(card).toContain('}, [sourceOwnerId, errorIds]);');
     expect(card).not.toContain('ensureLoaded(sourceOwner)');
   });
-  test("signing in again opens OAuth Login on the pool's own hub", () => {
+  test("signing in again starts the provider's sign-in on this page, on the pool's own hub", () => {
+    const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
+    const signIn = read('../src/features/quotaPool/PoolSignIn.tsx');
+    const pendingTab = read('../src/features/quotaPool/usePendingTab.ts');
+    expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
+    expect(card).toContain('onClick={() => startSignIn(signInSession)}');
+    // The click opens the provider's tab itself (so it is not blocked) and cuts its opener; a tab
+    // still blank is closed when the card goes or its hub session changes.
+    expect(card).toContain('const signInTab = usePendingTab(signInSession);');
+    expect(pendingTab).toContain("const opened = window.open('', '_blank');");
+    expect(pendingTab).toContain('if (opened) opened.opener = null;');
+    expect(pendingTab).toContain('useEffect(() => closeAny, [scope, closeAny]);');
+    // Only a web page loads into the blank tab, which shares this page's origin until it does.
+    expect(pendingTab).toContain("return protocol === 'https:' || protocol === 'http:';");
+    expect(pendingTab).toContain('if (pending && isWebUrl(url)) pending.location.href = url;');
+    // Each tab is bound to its click, so an older attempt never loads or closes a newer one's.
+    expect(pendingTab).toContain('if (tab.current?.key !== key) return null;');
+    // A click made on a hub session that has since dropped is never replayed.
+    expect(card).toContain('{signIn && signInCard && signIn.session === signInSession && (');
+    expect(signIn).toContain('<SourceDestination session={props.session}>');
+    // Only a sign-in still waiting is reopened; a failed or finished one starts again.
+    expect(signIn).toContain("if (state.status !== 'waiting') void flows.startAuth(card.id);");
+    expect(signIn).toContain('if (state.url) tab.load(attemptOf.current, state.url);');
+    expect(signIn).toContain("else if (state.status === 'error') tab.close(attemptOf.current);");
+    // Without a built-in sign-in or a ready hub, it still opens OAuth Login on that hub.
     expect(card).toContain("to={oauthPath(pool.instanceId ?? '')}");
   });
   test('the status line stays visible on an expired sign-in row at every width', () => {
