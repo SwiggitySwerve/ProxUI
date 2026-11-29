@@ -246,6 +246,48 @@ describe('dashboard evidence and privacy', () => {
       expect(pool.remainingPoints).toBe(total);
     }
   });
+  test('an account whose polls keep failing (needs re-auth) keeps the history and forecast drawn', () => {
+    const lastRead = now - HOUR_MS;
+    const ownReset = now + 48 * HOUR_MS;
+    const healthy = [
+      sample(now - 2 * HOUR_MS, 80),
+      ...[4, 3, 2, 1, 0].map((step) => sample(now - step * 600_000, 50 + step * 10)),
+    ];
+    const failing = [
+      sample(lastRead - 600_000, 40, { accountId: 'b', resetAtMs: ownReset }),
+      sample(lastRead, 40, { accountId: 'b', resetAtMs: ownReset }),
+    ];
+    const result = dashboard(
+      [account('a'), account('b', { lastErrorAtMs: now - 60_000 })],
+      [...healthy, ...failing]
+    );
+    const pool = result.pools[0];
+    expect(pool.accounts.map((a) => a.status)).toEqual(['ok', 'error']);
+    // The card still says the total leans on an estimate.
+    expect(pool.forecastState).toBe('partial');
+    expect(pool.remainingPoints).toBe(90);
+    // History after the failing account's last reading holds that reading instead of going blank.
+    const afterLastRead = pool.recorded.filter((point) => point.atMs > lastRead);
+    expect(afterLastRead.length).toBeGreaterThan(0);
+    expect(afterLastRead.every((point) => point.remainingPoints !== null)).toBe(true);
+    expect(pool.recorded.at(-1)?.remainingPoints).toBe(90);
+    // The forecast still runs from the same total; the failing account takes no demand.
+    expect(pool.projected[0]?.remainingPoints).toBe(90);
+    expect(pool.firstEmptyAtMs).not.toBeNull();
+    const beforeOwnReset = pool.projected.filter((point) => point.atMs < ownReset);
+    expect(
+      Math.min(...beforeOwnReset.map((point) => point.remainingPoints!))
+    ).toBeGreaterThanOrEqual(40);
+    expect(pool.resets.length).toBeGreaterThan(0);
+    // The combined total keeps its forecast too.
+    expect(result.combined?.all?.series?.projected.length).toBeGreaterThan(0);
+  });
+  test('a failing account with no balance to stand in still withholds the forecast', () => {
+    const samples = [sample(now - 600_000, 60), sample(now, 50)];
+    const pool = dashboard([account('a'), account('b', { lastErrorAtMs: now })], samples).pools[0];
+    expect(pool.accounts[1].status).toBe('error');
+    expect(pool.projected).toEqual([]);
+  });
   test('inventory failure preserves uncertainty even when previous quota samples are current', () => {
     const result = buildDashboard([account()], [sample(now, 50)], options, {
       ...collection,

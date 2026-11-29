@@ -136,7 +136,9 @@ function currentSample(
  * - its cycle reset during the silence: 100%, the window the reset restored.
  * These are estimates bounded by real readings; usage between readings that the account never
  * reported can still be missed. Only a gap the account later reports after is filled; an explicit
- * missing observation, no reading yet, or the stretch after its last reading stays unknown.
+ * missing observation, no reading yet, or the stretch after its last reading stays unknown, unless
+ * the account's polls have failed since that reading (`failing`, e.g. it needs re-auth): then its
+ * last reading stands in, as it does in the pool's current total.
  */
 /**
  * The recorded balance in points: each reading counts at the weight of the plan in force when it
@@ -146,17 +148,20 @@ function currentSample(
 function recordedPoints(
   samples: QuotaSample[],
   weights: readonly number[],
-  atMs: number
+  atMs: number,
+  failing = false
 ): number | null {
   const index = latestIndex(samples, atMs);
   const current = currentSample(samples, atMs);
   if (current) return current.remainingPercent * weights[index];
   const before = samples[index];
   const after = samples[index + 1];
-  // Only a gap the account later reports after is filled; past its last reading it stays unknown.
-  if (!before || !after || before.remainingPercent === null) return null;
+  // Only a gap the account later reports after is filled; past its last reading it stays unknown
+  // unless its polls are failing.
+  if (!before || (!after && !failing) || before.remainingPercent === null) return null;
   const weight = weights[index];
   if (before.resetAtMs !== null && before.resetAtMs <= atMs) return 100 * weight;
+  if (!after) return before.remainingPercent * weight;
   if (
     after.remainingPercent !== null &&
     weights[index + 1] === weight &&
@@ -181,6 +186,8 @@ interface ForecastInput {
   periodHours: number;
   /** Points restored at each reset. */
   capacity: number;
+  /** A failing account (e.g. needs re-auth) keeps its balance but serves none of the demand. */
+  idle?: boolean;
 }
 export function projectPool(inputs: ForecastInput[], nowMs: number, toMs: number) {
   const accounts = inputs.map((input) => ({ ...input }));
@@ -210,7 +217,8 @@ export function projectPool(inputs: ForecastInput[], nowMs: number, toMs: number
   while (time < toMs) {
     const nextReset = Math.min(...accounts.map((a) => a.resetAtMs));
     const serving = accounts.reduce<(typeof accounts)[number] | undefined>(
-      (best, a) => (a.remaining > 1e-8 && (!best || a.resetAtMs < best.resetAtMs) ? a : best),
+      (best, a) =>
+        !a.idle && a.remaining > 1e-8 && (!best || a.resetAtMs < best.resetAtMs) ? a : best,
       undefined
     );
     const nextEmpty =
@@ -269,8 +277,8 @@ function accountHistories(
     );
   }
   /** The recorded balance at `atMs`, in points. */
-  const recorded = (id: string, atMs: number) =>
-    recordedPoints(histories.get(id)!, weights.get(id)!, atMs);
+  const recorded = (id: string, atMs: number, failing = false) =>
+    recordedPoints(histories.get(id)!, weights.get(id)!, atMs, failing);
   /** Burn and drain in points per hour, measured up to `atMs`. */
   const rates = (id: string, atMs: number) =>
     measuredRates(histories.get(id)!, atMs, lookbackHours, weights.get(id));
@@ -279,6 +287,15 @@ function accountHistories(
 
 function lastReadingAt(history: readonly QuotaSample[]): number {
   return history.length ? history[history.length - 1].observedAtMs : -Infinity;
+}
+
+/** The account's polls have failed since its last reading (e.g. its sign-in needs renewing). */
+function failingSince(account: StoredAccount, history: readonly QuotaSample[]): boolean {
+  return (
+    account.lastErrorAtMs !== null &&
+    history.length > 0 &&
+    account.lastErrorAtMs >= lastReadingAt(history)
+  );
 }
 
 function recordedHistory(
@@ -331,7 +348,9 @@ function recordedHistory(
           (a.firstSampleAtMs !== null && a.firstSampleAtMs <= time)) &&
         (!a.disabled || time <= lastReadingAt(histories.get(a.id)!))
     );
-    const snapshots = members.map((a) => recorded(a.id, time));
+    const snapshots = members.map((a) =>
+      recorded(a.id, time, failingSince(a, histories.get(a.id)!))
+    );
     const historicalRates = members.map((a) => rates(a.id, time));
     return {
       atMs: at,
@@ -430,6 +449,27 @@ function buildPool(
         periodHours: sample.periodHours,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
       });
+    } else if (
+      status === 'error' &&
+      latest?.remainingPercent != null &&
+      latest.resetAtMs &&
+      latest.periodHours &&
+      latest.periodHours > 0
+    ) {
+      // The same stand-in as the total below: its last reading, or a full window once it reset.
+      let resetAtMs = latest.resetAtMs;
+      while (resetAtMs <= nowMs) resetAtMs += latest.periodHours * HOUR_MS;
+      forecastInputs.push({
+        remaining:
+          latest.resetAtMs <= nowMs
+            ? scale(account.id, POINTS_PER_UNIT, nowMs)!
+            : scale(account.id, latest.remainingPercent, latest.observedAtMs)!,
+        rate: 0,
+        resetAtMs,
+        periodHours: latest.periodHours,
+        capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
+        idle: true,
+      });
     }
     const emptyAt =
       sample && rates.burn !== null && rates.burn * multiplier > 0
@@ -510,10 +550,17 @@ function buildPool(
         : forecastInputs.length !== active.length
           ? 'collecting'
           : 'ready';
-  const projection =
-    forecastState === 'ready'
-      ? projectPool(forecastInputs, nowMs, Math.max(toMs, nowMs + 14 * DAY_MS))
-      : { points: [], resets: [], firstEmptyAtMs: null, poolEmptyAtMs: null };
+  // A partial pool still forecasts when every account that holds it back is a failing account with a
+  // stand-in balance: the note says the total is estimated, and the chart keeps its forecast.
+  const forecastable =
+    forecastState === 'ready' ||
+    (forecastState === 'partial' &&
+      !inventoryFailed &&
+      active.length > 0 &&
+      forecastInputs.length === active.length);
+  const projection = forecastable
+    ? projectPool(forecastInputs, nowMs, Math.max(toMs, nowMs + 14 * DAY_MS))
+    : { points: [], resets: [], firstEmptyAtMs: null, poolEmptyAtMs: null };
   const recorded = recordedHistory(
     accounts.filter((a) => !unlimited.has(a.id)),
     samples,

@@ -96,8 +96,13 @@ export function combinedPools(
         : eligible.some((pool) => pool.forecastState !== 'ready')
           ? 'collecting'
           : 'ready';
+  // Forecast when every provider has one: a partial pool forecasts when its only gaps are failing
+  // accounts with a stand-in balance. Any provider without a forecast or a known total leaves the
+  // total without one.
   const projectedLayers =
-    forecastState === 'ready' ? alignProjections(eligible.map((pool) => pool.projected)) : [];
+    eligible.length && eligible.every((pool) => pool.remainingPoints !== null)
+      ? alignProjections(eligible.map((pool) => pool.projected))
+      : [];
   const projected = sumProjections(projectedLayers);
   // A live pool with no accounts to read (failed or empty inventory) leaves the total unknown; a
   // pool with no limit in this window has nothing to add and never does.
@@ -111,7 +116,7 @@ export function combinedPools(
     recorded.map((point) => point.atMs)
   );
   const resets = new Map<number, number[]>();
-  if (forecastState === 'ready')
+  if (projectedLayers.length)
     for (const pool of eligible)
       for (const reset of pool.resets) {
         resets.set(reset.atMs, [...(resets.get(reset.atMs) ?? []), reset.gainPoints]);
