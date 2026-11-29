@@ -328,6 +328,15 @@ function recordedHistory(
   const times = sharedTimes
     ? [...sharedTimes]
     : [...new Set([...bucketTimes.values(), ...finalReadings])].sort((a, b) => a - b);
+  // Nothing reported in range, but a failing account's earlier reading stands in (e.g. a lone
+  // account that has needed re-auth for longer than the range): its held line spans the range.
+  const end = Math.min(nowMs, toMs);
+  if (
+    !times.length &&
+    fromMs < end &&
+    active.some((a) => !a.disabled && failingSince(a, histories.get(a.id)!))
+  )
+    times.push(fromMs, end);
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {

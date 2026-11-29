@@ -136,7 +136,8 @@ describe('quota history HTTP boundary', () => {
     expect(response.status).toBe(200);
     expect((await response.json()).pools[0].forecastState).toBe('ready');
   });
-  test('an account failing for longer than the chart range keeps its last reading', async () => {
+  /** Ultra accounts on one hub; `failing` last reported five days ago, before the chart range. */
+  const outage = (withHealthy: boolean) => {
     const f = fixture();
     const now = Date.UTC(2026, 9, 27);
     const ultra = (id: string, lastErrorAtMs: number | null) => ({
@@ -150,7 +151,10 @@ describe('quota history HTTP boundary', () => {
       lastSeenAtMs: now,
       lastErrorAtMs,
     });
-    f.store.listAccounts = () => [ultra('healthy', null), ultra('failing', now - 60_000)];
+    f.store.listAccounts = () => [
+      ...(withHealthy ? [ultra('healthy', null)] : []),
+      ultra('failing', now - 60_000),
+    ];
     const reading = (
       accountId: string,
       window: string,
@@ -166,7 +170,7 @@ describe('quota history HTTP boundary', () => {
     });
     const fiveDaysAgo = now - 5 * 86_400_000;
     const all = [
-      ...[60, 50].flatMap((remaining, index) => {
+      ...(withHealthy ? [60, 50] : []).flatMap((remaining, index) => {
         const at = now - (1 - index) * 600_000;
         return [
           reading('healthy', 'weekly', at, remaining),
@@ -197,6 +201,10 @@ describe('quota history HTTP boundary', () => {
           first.set(s.accountId, Math.min(first.get(s.accountId) ?? Infinity, s.observedAtMs));
       return first;
     }) as unknown as QuotaStore['firstSampleTimes'];
+    return f;
+  };
+  test('an account failing for longer than the chart range keeps its last reading', async () => {
+    const f = outage(true);
     const weekly = (await f.request('/v1/pools').json()).pools[0];
     expect(weekly.accounts.map((a: { status: string }) => a.status)).toEqual(['error', 'ok']);
     expect(weekly.remainingPoints).toBe((40 + 50) * 20);
@@ -204,6 +212,16 @@ describe('quota history HTTP boundary', () => {
     expect(weekly.projected.length).toBeGreaterThan(0);
     const fiveHour = (await f.request('/v1/pools?window=five-hour').json()).pools[0];
     expect(fiveHour.forecastState).toBe('no-limit');
+  });
+  test('a lone account failing for longer than the chart range keeps its history drawn', async () => {
+    const body = await outage(false).request('/v1/pools').json();
+    const weekly = body.pools[0];
+    expect(weekly.remainingPoints).toBe(40 * 20);
+    expect(weekly.recorded.length).toBeGreaterThan(0);
+    expect(
+      weekly.recorded.every((p: { remainingPoints: number }) => p.remainingPoints === 800)
+    ).toBe(true);
+    expect(body.combined.all.series.recorded.length).toBeGreaterThan(0);
   });
   test('authentication runs before disclosure and refresh work', () => {
     const f = fixture();

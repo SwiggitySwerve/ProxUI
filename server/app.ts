@@ -449,6 +449,7 @@ export function createHandler({
       );
       const firstSamples = store.firstSampleTimes(options.window);
       const accounts = store.listAccounts();
+      const latestSamples = store.latestSamples();
       return json({
         ...buildDashboard(
           accounts.map((account) => ({
@@ -457,7 +458,7 @@ export function createHandler({
           })),
           withEarlierLatest(
             store.listSamples(fromMs, options.nowMs, options.window),
-            store.latestSamples(),
+            latestSamples,
             fromMs,
             options.window
           ),
@@ -472,7 +473,7 @@ export function createHandler({
             windows: collector.windows,
             resets: collector.resets,
             billing: collector.billing,
-            weeklyOnly: weeklyOnlyAccountIds(store.latestSamples()),
+            weeklyOnly: weeklyOnlyAccountIds(latestSamples),
             discovery: {
               catalog: store.listProviderCatalog(),
               poolProfiles: store.listPoolProfiles(),
