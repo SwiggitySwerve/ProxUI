@@ -136,6 +136,75 @@ describe('quota history HTTP boundary', () => {
     expect(response.status).toBe(200);
     expect((await response.json()).pools[0].forecastState).toBe('ready');
   });
+  test('an account failing for longer than the chart range keeps its last reading', async () => {
+    const f = fixture();
+    const now = Date.UTC(2026, 9, 27);
+    const ultra = (id: string, lastErrorAtMs: number | null) => ({
+      id,
+      provider: 'claude',
+      name: id,
+      email: null,
+      plan: 'default_claude_max_20x',
+      disabled: false,
+      retired: false,
+      lastSeenAtMs: now,
+      lastErrorAtMs,
+    });
+    f.store.listAccounts = () => [ultra('healthy', null), ultra('failing', now - 60_000)];
+    const reading = (
+      accountId: string,
+      window: string,
+      observedAtMs: number,
+      remaining: number | null
+    ) => ({
+      accountId,
+      window,
+      observedAtMs,
+      remainingPercent: remaining,
+      resetAtMs: remaining === null ? null : now + 48 * 3_600_000,
+      periodHours: remaining === null ? null : 168,
+    });
+    const fiveDaysAgo = now - 5 * 86_400_000;
+    const all = [
+      ...[60, 50].flatMap((remaining, index) => {
+        const at = now - (1 - index) * 600_000;
+        return [
+          reading('healthy', 'weekly', at, remaining),
+          reading('healthy', 'five-hour', at, null),
+        ];
+      }),
+      reading('failing', 'weekly', fiveDaysAgo, 40),
+      reading('failing', 'five-hour', fiveDaysAgo, null),
+    ];
+    f.store.listSamples = ((fromMs: number, toMs: number, window: string) =>
+      all.filter(
+        (s) => s.window === window && s.observedAtMs >= fromMs && s.observedAtMs <= toMs
+      )) as unknown as QuotaStore['listSamples'];
+    f.store.latestSamples = (() =>
+      all.filter(
+        (s) =>
+          !all.some(
+            (o) =>
+              o.accountId === s.accountId &&
+              o.window === s.window &&
+              o.observedAtMs > s.observedAtMs
+          )
+      )) as unknown as QuotaStore['latestSamples'];
+    f.store.firstSampleTimes = ((window: string) => {
+      const first = new Map<string, number>();
+      for (const s of all)
+        if (s.window === window)
+          first.set(s.accountId, Math.min(first.get(s.accountId) ?? Infinity, s.observedAtMs));
+      return first;
+    }) as unknown as QuotaStore['firstSampleTimes'];
+    const weekly = (await f.request('/v1/pools').json()).pools[0];
+    expect(weekly.accounts.map((a: { status: string }) => a.status)).toEqual(['error', 'ok']);
+    expect(weekly.remainingPoints).toBe((40 + 50) * 20);
+    expect(weekly.recorded.at(-1).remainingPoints).toBe((40 + 50) * 20);
+    expect(weekly.projected.length).toBeGreaterThan(0);
+    const fiveHour = (await f.request('/v1/pools?window=five-hour').json()).pools[0];
+    expect(fiveHour.forecastState).toBe('no-limit');
+  });
   test('authentication runs before disclosure and refresh work', () => {
     const f = fixture();
     expect(f.request('/v1/pools?reveal=true', false).status).toBe(401);

@@ -402,6 +402,17 @@ function buildPool(
     );
   };
   const forecastInputs: ForecastInput[] = [];
+  // A stale or failing account's stand-in: its last reading at the plan it was read under, or the
+  // current plan's full window once that window has reset.
+  const heldPoints = (
+    id: string,
+    remainingPercent: number,
+    resetAtMs: number | null,
+    observedAtMs: number
+  ) =>
+    resetAtMs !== null && resetAtMs <= nowMs
+      ? scale(id, POINTS_PER_UNIT, nowMs)!
+      : scale(id, remainingPercent, observedAtMs)!;
   const accountViews: PoolAccount[] = accounts.map((account, index) => {
     const history = histories.get(account.id)!;
     const latest = history[latestIndex(history, nowMs)];
@@ -455,24 +466,20 @@ function buildPool(
         periodHours: sample.periodHours,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
       });
-    } else if (
-      status === 'error' &&
-      latest?.remainingPercent != null &&
-      latest.resetAtMs &&
-      latest.periodHours &&
-      latest.periodHours > 0
-    ) {
-      // The same stand-in as the total below: its last reading, or a full window once it reset.
-      let resetAtMs = latest.resetAtMs;
-      while (resetAtMs <= nowMs) resetAtMs += latest.periodHours * HOUR_MS;
+    } else if (status === 'error' && latest?.remainingPercent != null) {
+      // It spends nothing, so only its next reset changes it, once, back to a full window: one
+      // already past left it full, and an unknown one leaves it as it is.
       forecastInputs.push({
-        remaining:
-          latest.resetAtMs <= nowMs
-            ? scale(account.id, POINTS_PER_UNIT, nowMs)!
-            : scale(account.id, latest.remainingPercent, latest.observedAtMs)!,
+        remaining: heldPoints(
+          account.id,
+          latest.remainingPercent,
+          latest.resetAtMs,
+          latest.observedAtMs
+        ),
         rate: 0,
-        resetAtMs,
-        periodHours: latest.periodHours,
+        resetAtMs:
+          latest.resetAtMs !== null && latest.resetAtMs > nowMs ? latest.resetAtMs : Infinity,
+        periodHours: Infinity,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
         idle: true,
       });
@@ -533,10 +540,7 @@ function buildPool(
     if ((view.status !== 'stale' && view.status !== 'error') || view.remainingPercent === null)
       return null;
     estimatedCount += 1;
-    // A window reset since restores the current plan's capacity; a held reading keeps its plan.
-    return view.resetAtMs !== null && view.resetAtMs <= nowMs
-      ? scale(view.id, POINTS_PER_UNIT, nowMs)
-      : scale(view.id, view.remainingPercent, view.observedAtMs!);
+    return heldPoints(view.id, view.remainingPercent, view.resetAtMs, view.observedAtMs!);
   });
   const known = (values: (number | null)[]) => values.filter((v): v is number => v !== null);
   const sumAvailable = (values: (number | null)[]) =>
@@ -604,7 +608,8 @@ function buildPool(
     forecastState,
     firstEmptyAtMs: projection.firstEmptyAtMs,
     poolEmptyAtMs: projection.poolEmptyAtMs,
-    nextResetAtMs,
+    // The forecast's first reset, so its date and gain are one event; the observed one otherwise.
+    nextResetAtMs: projection.resets[0]?.atMs ?? nextResetAtMs,
     nextResetGainPoints: projection.resets[0]?.gainPoints ?? null,
     recorded,
     projected: projection.points.filter((p) => p.atMs >= fromMs && p.atMs <= toMs),

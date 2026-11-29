@@ -282,6 +282,36 @@ describe('dashboard evidence and privacy', () => {
     // The combined total keeps its forecast too.
     expect(result.combined?.all?.series?.projected.length).toBeGreaterThan(0);
   });
+  test('a failing account with an odd or unknown reset period still forecasts, in bounded time', () => {
+    const healthy = [sample(now - 600_000, 60), sample(now, 50)];
+    for (const patch of [
+      { resetAtMs: now - HOUR_MS, periodHours: 1e-12 },
+      { resetAtMs: now - HOUR_MS, periodHours: null },
+      { resetAtMs: null, periodHours: null },
+    ]) {
+      const failing = [sample(now - 2 * HOUR_MS, 40, { accountId: 'b', ...patch })];
+      const pool = dashboard(
+        [account('a'), account('b', { lastErrorAtMs: now })],
+        [...healthy, ...failing]
+      ).pools[0];
+      expect(pool.accounts[1].status).toBe('error');
+      expect(pool.projected.length).toBeGreaterThan(0);
+      expect(pool.projected[0].remainingPoints).toBe(pool.remainingPoints);
+    }
+  });
+  test("the next reset's date and gain come from the same forecast event", () => {
+    const healthy = [sample(now - 600_000, 60), sample(now, 50)];
+    const soon = now + HOUR_MS / 2;
+    const failing = [sample(now - 2 * HOUR_MS, 40, { accountId: 'b', resetAtMs: soon })];
+    const pool = dashboard(
+      [account('a'), account('b', { lastErrorAtMs: now })],
+      [...healthy, ...failing]
+    ).pools[0];
+    // The failing account resets first: its +60 gain goes with its own date.
+    expect(pool.nextResetAtMs).toBe(soon);
+    expect(pool.nextResetGainPoints).toBe(60);
+    expect(pool.resets[0]).toEqual({ atMs: soon, gainPoints: 60 });
+  });
   test('a failing account with no balance to stand in still withholds the forecast', () => {
     const samples = [sample(now - 600_000, 60), sample(now, 50)];
     const pool = dashboard([account('a'), account('b', { lastErrorAtMs: now })], samples).pools[0];

@@ -7,7 +7,7 @@ import type { CollectionState, DashboardOptions } from './quota/domain';
 import { parseResetClaimRequest, ResetClaimRefusal, type ResetClaims } from './quota/claims';
 import type { QuotaStore } from './quota/store';
 import { accountsVersion, buildAccounts } from './quota/accounts';
-import { weeklyOnlyAccountIds } from './quota/values';
+import { weeklyOnlyAccountIds, withEarlierLatest } from './quota/values';
 import { buildInventory, inventoryVersion, type InventorySourceStatus } from './quota/inventory';
 import type { ClaudeUsageSnapshot } from '../src/types/quota';
 import { DAY_MS, HOUR_MS, type InventoryChange } from './quota/types';
@@ -455,7 +455,12 @@ export function createHandler({
             ...account,
             firstSampleAtMs: firstSamples.get(account.id) ?? null,
           })),
-          store.listSamples(fromMs, options.nowMs, options.window),
+          withEarlierLatest(
+            store.listSamples(fromMs, options.nowMs, options.window),
+            store.latestSamples(),
+            fromMs,
+            options.window
+          ),
           options,
           {
             historyStartedAtMs: store.firstSampleAtMs(),
