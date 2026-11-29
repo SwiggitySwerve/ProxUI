@@ -47,6 +47,10 @@ import { getSiwcBindingStatus, supportsSiwcBinding } from '@/features/oauth/siwc
 import { SiwcStatusBadge } from '@/features/oauth/components/SiwcStatusBadge';
 import { useAuthFilesSource } from '../AuthFilesSourceContext';
 import { oauthPath } from '@/features/oauth/oauthPath';
+import { OAUTH_PROVIDERS } from '@/features/oauth/providers';
+import { canonicalCredentialProvider } from '@/domain/providerSources/ownership';
+import { PoolSignIn } from '@/features/quotaPool/PoolSignIn';
+import { usePendingTab } from '@/features/quotaPool/usePendingTab';
 import styles from './AuthFileCard.module.scss';
 
 export type AuthFileCardProps = {
@@ -108,6 +112,22 @@ export function AuthFileCard(props: AuthFileCardProps) {
   const isManualRefreshing = manualRefreshing[getAuthFileRefreshKey(file)] === true;
   const typeLabel = getTypeLabel(t, providerKey);
   const typeColor = getTypeColor(providerKey, resolvedTheme);
+  // "Sign in again" opens the provider's sign-in here, as on Quota Management; a provider with no
+  // built-in sign-in falls back to the OAuth page. A Claude file signs in with "anthropic". The raw
+  // type, not the display alias: a `grok` plugin is not xAI.
+  const signInCard = OAUTH_PROVIDERS.find(
+    (card) =>
+      canonicalCredentialProvider(card.id) ===
+      canonicalCredentialProvider(String(file.type ?? file.provider ?? ''))
+  );
+  // The source provider remounts every card on a new session, so a click never outlives its hub.
+  const [signInCount, setSignInCount] = useState(0);
+  const signInTab = usePendingTab(session);
+  const startSignIn = () => {
+    const count = signInCount + 1;
+    signInTab.open(count);
+    setSignInCount(count);
+  };
 
   const quotaType = resolveAuthFileQuotaType(file, quotaFilterType);
   const quotaReason = quotaUnavailableReason(file, quotaFilterType);
@@ -331,11 +351,16 @@ export function AuthFileCard(props: AuthFileCardProps) {
               <div className={styles.warning} title={rawStatusMessage}>
                 <IconInfo className={styles.warningIcon} size={14} />
                 <span>{describeStatus(statusWarning)}</span>
-                {statusWarning.kind === 'signin_expired' && (
-                  <Link className={styles.warningAction} to={oauthPath(session.owner.instanceId)}>
-                    {t('quota_pool.signin_again')}
-                  </Link>
-                )}
+                {statusWarning.kind === 'signin_expired' &&
+                  (signInCard ? (
+                    <button type="button" className={styles.warningAction} onClick={startSignIn}>
+                      {t('quota_pool.signin_again')}
+                    </button>
+                  ) : (
+                    <Link className={styles.warningAction} to={oauthPath(session.owner.instanceId)}>
+                      {t('quota_pool.signin_again')}
+                    </Link>
+                  ))}
               </div>
             )}
 
@@ -443,6 +468,9 @@ export function AuthFileCard(props: AuthFileCardProps) {
           </div>
         </footer>
       </div>
+      {signInCard && signInCount > 0 && (
+        <PoolSignIn session={session} card={signInCard} request={signInCount} tab={signInTab} />
+      )}
     </article>
   );
 }
