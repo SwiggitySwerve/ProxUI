@@ -13,30 +13,37 @@ const isWebUrl = (url: string) => {
 /**
  * A tab opened by a click before the page it is for is known (a browser only allows a new tab
  * from the click itself). It stays out of React state: once loaded it is a cross-origin window.
- * A tab still blank is closed when `scope` changes (e.g. the hub session it was for) or on unmount.
+ * Each tab is bound to the click (`key`) that opened it, so an older attempt never settles a newer
+ * click's tab. A tab still blank is closed when `scope` changes (e.g. the hub session it was for)
+ * or on unmount.
  */
 export function usePendingTab(scope: unknown) {
-  const tab = useRef<Window | null>(null);
-  const close = useCallback(() => {
-    tab.current?.close();
+  const tab = useRef<{ key: number; window: Window | null } | null>(null);
+  const closeAny = useCallback(() => {
+    tab.current?.window?.close();
     tab.current = null;
   }, []);
-  useEffect(() => close, [scope, close]);
+  useEffect(() => closeAny, [scope, closeAny]);
+  /** The pending tab, handed over once, if it belongs to the click `key`. */
+  const take = (key: number) => {
+    if (tab.current?.key !== key) return null;
+    const pending = tab.current.window;
+    tab.current = null;
+    return pending && !pending.closed ? pending : null;
+  };
   return {
-    open: () => {
-      close();
+    open: (key: number) => {
+      closeAny();
       const opened = window.open('', '_blank');
       // Cut the opener, so the page loaded into it cannot reach this one.
       if (opened) opened.opener = null;
-      tab.current = opened;
+      tab.current = { key, window: opened };
     },
-    load: (url: string) => {
-      const pending = tab.current;
-      tab.current = null;
-      if (!pending || pending.closed) return;
-      if (isWebUrl(url)) pending.location.href = url;
-      else pending.close();
+    load: (key: number, url: string) => {
+      const pending = take(key);
+      if (pending && isWebUrl(url)) pending.location.href = url;
+      else pending?.close();
     },
-    close,
+    close: (key: number) => take(key)?.close(),
   };
 }

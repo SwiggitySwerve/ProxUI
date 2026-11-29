@@ -18,8 +18,8 @@ interface PoolSignInProps {
   card: BuiltInOAuthProviderCard;
   /** Each increase is one click on "Sign in again". */
   request: number;
-  /** The tab the click opened, until the provider's sign-in page is loaded into it. */
-  tab: { load: (url: string) => void; close: () => void };
+  /** The tab each click opened (by its `request`), until the provider's page is loaded into it. */
+  tab: { load: (key: number, url: string) => void; close: (key: number) => void };
 }
 
 /**
@@ -44,20 +44,23 @@ function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
   const focused = useRef(false);
   const flows = useOAuthFlows({ providerCards: [card], isFocused: () => focused.current });
   const state = flows.states[card.id] ?? {};
+  /** The click whose tab the attempt under way settles. */
+  const attemptOf = useRef(0);
 
-  // Only the flow's own changes load it: a click's render never hands its tab an older link.
+  // Only the flow's own changes load it, and only into its own click's tab.
   useEffect(() => {
-    if (state.url) tab.load(state.url);
-    else if (state.status === 'error') tab.close();
+    if (state.url) tab.load(attemptOf.current, state.url);
+    else if (state.status === 'error') tab.close(attemptOf.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [state.url, state.status]);
 
   useEffect(() => {
     focused.current = true;
     setOpen(true);
+    attemptOf.current = request;
     // A sign-in still waiting is shown again; anything else (failed, finished) starts afresh.
     if (state.status !== 'waiting') void flows.startAuth(card.id);
-    else if (state.url) tab.load(state.url);
+    else if (state.url) tab.load(request, state.url);
     // Only a new click opens it; the flow's own updates must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);

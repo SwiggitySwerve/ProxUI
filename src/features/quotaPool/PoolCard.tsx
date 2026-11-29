@@ -341,11 +341,9 @@ export function PoolCard({
   // this card goes or the hub session changes.
   const signInTab = usePendingTab(signInSession);
   const startSignIn = (session: SourceSession) => {
-    signInTab.open();
-    setSignIn((previous) => ({
-      session,
-      count: previous?.session === session ? previous.count + 1 : 1,
-    }));
+    const count = signIn?.session === session ? signIn.count + 1 : 1;
+    signInTab.open(count);
+    setSignIn({ session, count });
   };
   // The accounts holding the total back. The notice counts them and its action shows them in
   // the list, instead of naming masked addresses that wrap badly.
