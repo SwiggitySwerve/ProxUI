@@ -346,9 +346,10 @@ function recordedHistory(
             : [];
         });
   if (carried.length) {
+    // The held value up to 1 ms before each reset, so the line steps there instead of sloping.
     const resets = carried.flatMap((last) =>
       last.resetAtMs !== null && last.resetAtMs > fromMs && last.resetAtMs < end
-        ? [last.resetAtMs]
+        ? [last.resetAtMs - 1, last.resetAtMs]
         : []
     );
     times.push(...new Set([fromMs, ...resets.sort((a, b) => a - b), end]));

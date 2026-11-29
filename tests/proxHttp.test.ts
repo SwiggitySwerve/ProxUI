@@ -227,16 +227,19 @@ describe('quota history HTTP boundary', () => {
     expect(body.combined.all.series.recorded.length).toBeGreaterThan(0);
   });
   test('a lone failing account steps up at its reset, where it happened', async () => {
-    const reset = Date.UTC(2026, 9, 25);
-    const { pools } = await outage(false, reset).request('/v1/pools').json();
-    const recorded: { atMs: number; remainingPoints: number }[] = pools[0].recorded;
-    expect(recorded.filter((p) => p.atMs < reset).every((p) => p.remainingPoints === 800)).toBe(
-      true
-    );
-    expect(recorded.filter((p) => p.atMs >= reset).every((p) => p.remainingPoints === 2000)).toBe(
-      true
-    );
-    expect(recorded.some((p) => p.atMs === reset)).toBe(true);
+    // Mid-range, and five minutes after the range starts (no gap fill before it).
+    for (const reset of [Date.UTC(2026, 9, 25), Date.UTC(2026, 9, 24, 0, 5)]) {
+      const { pools } = await outage(false, reset).request('/v1/pools').json();
+      const recorded: { atMs: number; remainingPoints: number }[] = pools[0].recorded;
+      expect(recorded.filter((p) => p.atMs < reset).every((p) => p.remainingPoints === 800)).toBe(
+        true
+      );
+      expect(recorded.filter((p) => p.atMs >= reset).every((p) => p.remainingPoints === 2000)).toBe(
+        true
+      );
+      expect(recorded.find((p) => p.atMs === reset - 1)?.remainingPoints).toBe(800);
+      expect(recorded.find((p) => p.atMs === reset)?.remainingPoints).toBe(2000);
+    }
   });
   test('a range that ends before the failing account first reported draws no line', async () => {
     // Its only reading is two days old; the view two weeks back ends before it.
