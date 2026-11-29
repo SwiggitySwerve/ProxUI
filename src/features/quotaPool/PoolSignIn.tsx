@@ -16,13 +16,17 @@ interface PoolSignInProps {
   /** The pool's own hub: the expired credential lives there, so the new sign-in is saved there. */
   session: SourceSession;
   card: BuiltInOAuthProviderCard;
-  /** Each increase opens the dialog, and starts a sign-in unless one is already under way. */
+  /** Each increase is one click on "Sign in again". */
   request: number;
+  /** Hands over the tab that click opened (null when the browser blocked it or it was taken). */
+  takeTab: () => Window | null;
 }
 
 /**
- * "Sign in again" on a pool card: the provider's sign-in dialog, on this page. The card keeps it
- * mounted once opened, so a sign-in that clears the expired account still shows its result.
+ * "Sign in again" on a pool card: the provider's sign-in page opens in the tab the click opened,
+ * and its dialog (status, callback URL, the link again if the tab was blocked) on this page. The
+ * card keeps it mounted once opened, so a sign-in that clears the expired account still shows its
+ * result.
  */
 export function PoolSignIn(props: PoolSignInProps) {
   return (
@@ -32,7 +36,7 @@ export function PoolSignIn(props: PoolSignInProps) {
   );
 }
 
-function PoolSignInDialog({ card, request }: PoolSignInProps) {
+function PoolSignInDialog({ card, request, takeTab }: PoolSignInProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
@@ -40,13 +44,35 @@ function PoolSignInDialog({ card, request }: PoolSignInProps) {
   const focused = useRef(false);
   const flows = useOAuthFlows({ providerCards: [card], isFocused: () => focused.current });
   const state = flows.states[card.id] ?? {};
+  /** The click's tab, until the provider's sign-in page is loaded into it. */
+  const tab = useRef<Window | null>(null);
+  const loadInTab = (url: string) => {
+    if (tab.current && !tab.current.closed) tab.current.location.href = url;
+    tab.current = null;
+  };
+
+  // Declared first, so a click's own render never hands its new tab an older attempt's link.
+  useEffect(() => {
+    if (state.url) loadInTab(state.url);
+    else if (state.status === 'error') {
+      tab.current?.close();
+      tab.current = null;
+    }
+  }, [state.url, state.status]);
 
   useEffect(() => {
     focused.current = true;
     setOpen(true);
-    // As on the OAuth page: a sign-in under way, failed or just finished is only shown again.
-    if (!state.status) void flows.startAuth(card.id);
-    // Only a new request opens it; the flow's own updates must not.
+    const opened = takeTab();
+    if (opened) {
+      // A blank tab from an earlier click that never got a link is not left behind.
+      tab.current?.close();
+      tab.current = opened;
+    }
+    // A sign-in still waiting is shown again; anything else (failed, finished) starts afresh.
+    if (state.status !== 'waiting') void flows.startAuth(card.id);
+    else if (state.url) loadInTab(state.url);
+    // Only a new click opens it; the flow's own updates must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [request]);
 

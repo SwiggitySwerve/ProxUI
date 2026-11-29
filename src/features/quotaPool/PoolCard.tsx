@@ -39,7 +39,7 @@ import { heldResetKinds, wasSpent, type ResetKindCount } from './resetAccounts';
 import { PoolAccountResets, ResetKindCounts } from './PoolAccountResets';
 import { useProviderSources } from '@/stores/useProviderSources';
 import { useCredentialInventoryStore, useSourceFiles } from '@/stores/useCredentialInventoryStore';
-import { sourceOwnerKey } from '@/services/api/sourceSession';
+import { sourceOwnerKey, type SourceSession } from '@/services/api/sourceSession';
 import { signInExpired } from './model/signInExpired';
 import { oauthPath } from '@/features/oauth/oauthPath';
 import { PoolSignIn } from './PoolSignIn';
@@ -333,7 +333,23 @@ export function PoolCard({
     (card) => canonicalCredentialProvider(card.id) === pool.provider
   );
   const signInSession = sourceView?.status === 'ready' ? sourceView.session : null;
-  const [signInRequest, setSignInRequest] = useState(0);
+  // A click belongs to the hub session it was made on: a session that drops and comes back
+  // never replays it.
+  const [signIn, setSignIn] = useState<{ session: SourceSession; count: number } | null>(null);
+  // The tab a click opened, handed to the sign-in outside React state: once the provider's page
+  // loads, it is a cross-origin window that must not be inspected.
+  const signInTab = useRef<Window | null>(null);
+  const startSignIn = (session: SourceSession) => {
+    // Opened by the click itself, so the browser allows it; the provider's page loads in it once
+    // the hub returns the link. Its opener is cut so that page cannot reach this one.
+    const tab = window.open('', '_blank');
+    if (tab) tab.opener = null;
+    signInTab.current = tab;
+    setSignIn((previous) => ({
+      session,
+      count: previous?.session === session ? previous.count + 1 : 1,
+    }));
+  };
   // The accounts holding the total back. The notice counts them and its action shows them in
   // the list, instead of naming masked addresses that wrap badly.
   const affectedAccounts =
@@ -1229,7 +1245,7 @@ export function PoolCard({
                         <button
                           type="button"
                           className={styles.noteAction}
-                          onClick={() => setSignInRequest((count) => count + 1)}
+                          onClick={() => startSignIn(signInSession)}
                         >
                           {t('quota_pool.signin_again')}
                         </button>
@@ -1341,8 +1357,17 @@ export function PoolCard({
           <p className={styles.renewalCaveat}>{t('quota_pool.billing_estimate_caveat')}</p>
         )}
       </section>
-      {signInRequest > 0 && signInCard && signInSession && (
-        <PoolSignIn session={signInSession} card={signInCard} request={signInRequest} />
+      {signIn && signInCard && signIn.session === signInSession && (
+        <PoolSignIn
+          session={signIn.session}
+          card={signInCard}
+          request={signIn.count}
+          takeTab={() => {
+            const tab = signInTab.current;
+            signInTab.current = null;
+            return tab;
+          }}
+        />
       )}
     </article>
   );

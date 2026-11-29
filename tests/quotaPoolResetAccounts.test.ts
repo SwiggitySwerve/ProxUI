@@ -245,12 +245,16 @@ describe('pool card reads the sign-in state it shows', () => {
       'utf8'
     );
     expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
-    expect(card).toContain('onClick={() => setSignInRequest((count) => count + 1)}');
-    expect(card).toContain(
-      '<PoolSignIn session={signInSession} card={signInCard} request={signInRequest} />'
-    );
+    expect(card).toContain('onClick={() => startSignIn(signInSession)}');
+    // The click opens the provider's tab itself (so it is not blocked) and cuts its opener.
+    expect(card).toContain("const tab = window.open('', '_blank');");
+    expect(card).toContain('if (tab) tab.opener = null;');
+    // A click made on a hub session that has since dropped is never replayed.
+    expect(card).toContain('{signIn && signInCard && signIn.session === signInSession && (');
     expect(signIn).toContain('<SourceDestination session={props.session}>');
-    expect(signIn).toContain('if (!state.status) void flows.startAuth(card.id);');
+    // Only a sign-in still waiting is reopened; a failed or finished one starts again.
+    expect(signIn).toContain("if (state.status !== 'waiting') void flows.startAuth(card.id);");
+    expect(signIn).toContain('if (state.url) loadInTab(state.url);');
     // Without a built-in sign-in or a ready hub, it still opens OAuth Login on that hub.
     expect(card).toContain("to={oauthPath(pool.instanceId ?? '')}");
   });
