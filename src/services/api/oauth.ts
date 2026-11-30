@@ -49,6 +49,12 @@ export interface OAuthStartOptions {
    * only in a POST body; blank values keep the original GET request.
    */
   proxyUrl?: string;
+  /**
+   * The credential this login signs in again, by auth index. The hub then replaces exactly that
+   * file and fails the login if a different account signs in; without it, it adds or replaces by
+   * the account's identity.
+   */
+  targetAuthIndex?: string;
 }
 
 export interface SiwcBindResponse {
@@ -75,6 +81,8 @@ function buildOAuthApi(client: ManagementTransport) {
       if (options?.webui === true || WEBUI_SUPPORTED.has(providerKey)) {
         params.is_webui = true;
       }
+      const targetAuthIndex = options?.targetAuthIndex?.trim();
+      if (targetAuthIndex) params.auth_index = targetAuthIndex;
       const proxyUrl = options?.proxyUrl?.trim();
       if (proxyUrl) {
         // The backend rejects proxy_url in the query string, so everything moves to the body.

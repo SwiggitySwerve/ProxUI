@@ -112,6 +112,10 @@ describe('auth file card sign-in expiry', () => {
     expect(source).toContain('session={session}');
     expect(source).toContain('request={signInCount}');
     expect(source).toContain('tab={signInTab}');
+    // It names this credential, so the hub replaces exactly that file.
+    expect(source).toContain(
+      "targetAuthIndex={normalizeAuthIndex(file.authIndex ?? file['auth_index']) ?? undefined}"
+    );
   });
 
   test('only a built-in credential type gets the built-in sign-in', () => {

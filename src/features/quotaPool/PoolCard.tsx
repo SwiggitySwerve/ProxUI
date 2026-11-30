@@ -41,6 +41,7 @@ import { useProviderSources } from '@/stores/useProviderSources';
 import { useCredentialInventoryStore, useSourceFiles } from '@/stores/useCredentialInventoryStore';
 import { sourceOwnerKey, type SourceSession } from '@/services/api/sourceSession';
 import { signInExpired } from './model/signInExpired';
+import { normalizeAuthIndex } from '@/utils/authIndex';
 import { oauthPath } from '@/features/oauth/oauthPath';
 import { PoolSignIn } from './PoolSignIn';
 import { usePendingTab } from './usePendingTab';
@@ -322,10 +323,14 @@ export function PoolCard({
   useEffect(() => {
     if (sourceOwnerId) void useCredentialInventoryStore.getState().refresh();
   }, [sourceOwnerId, errorIds]);
-  const signInExpiredIds = new Set(
-    pool.accounts
-      .filter((account) => signInExpired(sourceFiles, pool.instanceId, pool.provider, account))
-      .map((account) => account.id)
+  // Each account whose sign-in expired, with its credential's auth index: signing in again
+  // replaces exactly that credential.
+  const signInExpiredIds = new Map(
+    pool.accounts.flatMap((account) => {
+      const file = signInExpired(sourceFiles, pool.instanceId, pool.provider, account);
+      const authIndex = normalizeAuthIndex(file?.auth_index ?? file?.authIndex);
+      return authIndex ? [[account.id, authIndex] as const] : [];
+    })
   );
   // "Sign in again" opens the provider's sign-in here, on the pool's own hub. Without a built-in
   // sign-in or a ready hub it falls back to the OAuth page.
@@ -336,14 +341,18 @@ export function PoolCard({
   const signInSession = sourceView?.status === 'ready' ? sourceView.session : null;
   // A click belongs to the hub session it was made on: a session that drops and comes back
   // never replays it.
-  const [signIn, setSignIn] = useState<{ session: SourceSession; count: number } | null>(null);
+  const [signIn, setSignIn] = useState<{
+    session: SourceSession;
+    count: number;
+    authIndex: string | undefined;
+  } | null>(null);
   // The provider's sign-in page loads in a tab the click opens; a tab still blank is closed when
   // this card goes or the hub session changes.
   const signInTab = usePendingTab(signInSession);
-  const startSignIn = (session: SourceSession) => {
+  const startSignIn = (session: SourceSession, authIndex: string | undefined) => {
     const count = signIn?.session === session ? signIn.count + 1 : 1;
     signInTab.open(count);
-    setSignIn({ session, count });
+    setSignIn({ session, count, authIndex });
   };
   // The accounts holding the total back. The notice counts them and its action shows them in
   // the list, instead of naming masked addresses that wrap badly.
@@ -1240,7 +1249,9 @@ export function PoolCard({
                         <button
                           type="button"
                           className={styles.noteAction}
-                          onClick={() => startSignIn(signInSession)}
+                          onClick={() =>
+                            startSignIn(signInSession, signInExpiredIds.get(account.id))
+                          }
                         >
                           {t('quota_pool.signin_again')}
                         </button>
@@ -1358,6 +1369,7 @@ export function PoolCard({
           card={signInCard}
           request={signIn.count}
           tab={signInTab}
+          targetAuthIndex={signIn.authIndex}
         />
       )}
     </article>

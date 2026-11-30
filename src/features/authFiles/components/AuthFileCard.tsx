@@ -51,6 +51,7 @@ import { OAUTH_PROVIDERS } from '@/features/oauth/providers';
 import { canonicalCredentialProvider } from '@/domain/providerSources/ownership';
 import { PoolSignIn } from '@/features/quotaPool/PoolSignIn';
 import { usePendingTab } from '@/features/quotaPool/usePendingTab';
+import { normalizeAuthIndex } from '@/utils/authIndex';
 import styles from './AuthFileCard.module.scss';
 
 export type AuthFileCardProps = {
@@ -469,7 +470,13 @@ export function AuthFileCard(props: AuthFileCardProps) {
         </footer>
       </div>
       {signInCard && signInCount > 0 && (
-        <PoolSignIn session={session} card={signInCard} request={signInCount} tab={signInTab} />
+        <PoolSignIn
+          session={session}
+          card={signInCard}
+          request={signInCount}
+          tab={signInTab}
+          targetAuthIndex={normalizeAuthIndex(file.authIndex ?? file['auth_index']) ?? undefined}
+        />
       )}
     </article>
   );

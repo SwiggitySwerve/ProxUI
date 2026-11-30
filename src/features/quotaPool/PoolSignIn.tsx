@@ -13,9 +13,11 @@ import type { SourceSession } from '@/services/api/sourceSession';
 import { useThemeStore } from '@/stores';
 
 interface PoolSignInProps {
-  /** The pool's own hub: the expired credential lives there, so the new sign-in is saved there. */
+  /** The hub holding the expired credential: the new sign-in replaces it there. */
   session: SourceSession;
   card: BuiltInOAuthProviderCard;
+  /** The expired credential, by auth index. Without it the hub adds or replaces by identity. */
+  targetAuthIndex?: string;
   /** Each increase is one click on "Sign in again". */
   request: number;
   /** The tab each click opened (by its `request`), until the provider's page is loaded into it. */
@@ -36,7 +38,7 @@ export function PoolSignIn(props: PoolSignInProps) {
   );
 }
 
-function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
+function PoolSignInDialog({ card, request, tab, targetAuthIndex }: PoolSignInProps) {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const resolvedTheme = useThemeStore((state) => state.resolvedTheme);
@@ -46,6 +48,12 @@ function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
   const state = flows.states[card.id] ?? {};
   /** The click whose tab the attempt under way settles. */
   const attemptOf = useRef(0);
+  /** The credential the attempt under way signs in again. */
+  const startedFor = useRef<string | undefined>(undefined);
+  const start = () => {
+    startedFor.current = targetAuthIndex;
+    void flows.startAuth(card.id, targetAuthIndex);
+  };
 
   // Only the flow's own changes load it, and only into its own click's tab.
   useEffect(() => {
@@ -58,8 +66,9 @@ function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
     focused.current = true;
     setOpen(true);
     attemptOf.current = request;
-    // A sign-in still waiting is shown again; anything else (failed, finished) starts afresh.
-    if (state.status !== 'waiting') void flows.startAuth(card.id);
+    // A sign-in still waiting for this credential is shown again; anything else (another
+    // credential, failed, finished) starts afresh.
+    if (state.status !== 'waiting' || startedFor.current !== targetAuthIndex) start();
     else if (state.url) tab.load(request, state.url);
     // Only a new click opens it; the flow's own updates must not.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -89,7 +98,7 @@ function PoolSignInDialog({ card, request, tab }: PoolSignInProps) {
       text={(suffix) => flows.providerText(card.id, suffix)}
       supportsCallback={supportsManualCallback(card)}
       signInNote={card.signInNoteKey ? t(card.signInNoteKey) : undefined}
-      onStart={() => void flows.startAuth(card.id)}
+      onStart={start}
       onCancel={() => void flows.cancelAuth(card.id)}
       onCallbackChange={(value) => flows.setCallbackInput(card.id, value)}
       onCallbackSubmit={() => void flows.submitCallback(card.id)}
