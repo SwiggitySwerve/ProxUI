@@ -218,15 +218,17 @@ describe('pool row sign-in expiry', () => {
     statusMessage: 'unauthorized (refresh token invalid)',
   } as AuthFileItem;
   test('an unreadable account whose hub credential lost its refresh token must sign in again', () => {
-    expect(signInExpired([rejected], 's', 'claude', account)).toBe(true);
+    expect(signInExpired([rejected], 's', 'claude', account)).toBe(rejected);
   });
   test('any other failure, a healthy row or an unknown credential stays generic', () => {
     const rateLimited = { ...rejected, statusMessage: '{"error":{"type":"rate_limit_error"}}' };
-    expect(signInExpired([rateLimited], 's', 'claude', account)).toBe(false);
-    expect(signInExpired([rejected], 's', 'claude', { ...account, status: 'stale' })).toBe(false);
-    expect(signInExpired([rejected], 'other', 'claude', account)).toBe(false);
-    expect(signInExpired(undefined, 's', 'claude', account)).toBe(false);
-    expect(signInExpired([rejected], undefined, 'claude', account)).toBe(false);
+    expect(signInExpired([rateLimited], 's', 'claude', account)).toBeUndefined();
+    expect(
+      signInExpired([rejected], 's', 'claude', { ...account, status: 'stale' })
+    ).toBeUndefined();
+    expect(signInExpired([rejected], 'other', 'claude', account)).toBeUndefined();
+    expect(signInExpired(undefined, 's', 'claude', account)).toBeUndefined();
+    expect(signInExpired([rejected], undefined, 'claude', account)).toBeUndefined();
   });
 });
 
@@ -243,8 +245,20 @@ describe('pool card reads the sign-in state it shows', () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
     const signIn = read('../src/features/quotaPool/PoolSignIn.tsx');
     const pendingTab = read('../src/features/quotaPool/usePendingTab.ts');
+    const flows = read('../src/features/oauth/hooks/useOAuthFlows.ts');
     expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
-    expect(card).toContain('onClick={() => startSignIn(signInSession)}');
+    // The click names the expired account's credential, so the hub replaces exactly that file,
+    // on the hub that holds it (browser check: tests/browser/signInAgain.browser.ts).
+    expect(card).toContain('onClick={() => startSignIn(signInSession, account.id)}');
+    expect(card).toContain('const authIndex = signInExpiredIds.get(accountId);');
+    expect(card).toContain('targetAuthIndex={signIn.authIndex}');
+    expect(signIn).toContain('void flows.startAuth(card.id, targetAuthIndex);');
+    // The card's action is always bound to one credential; another account is OAuth Login's.
+    expect(signIn).toContain('targetAuthIndex: string;');
+    expect(signIn).toContain('anotherAccount={false}');
+    expect(flows).toContain(
+      'const destination = targetAuthIndex ? session : destinationOf(provider);'
+    );
     // The click opens the provider's tab itself (so it is not blocked) and cuts its opener; a tab
     // still blank is closed when the card goes or its hub session changes.
     expect(card).toContain('const signInTab = usePendingTab(signInSession);');
@@ -259,8 +273,10 @@ describe('pool card reads the sign-in state it shows', () => {
     // A click made on a hub session that has since dropped is never replayed.
     expect(card).toContain('{signIn && signInCard && signIn.session === signInSession && (');
     expect(signIn).toContain('<SourceDestination session={props.session}>');
-    // Only a sign-in still waiting is reopened; a failed or finished one starts again.
-    expect(signIn).toContain("if (state.status !== 'waiting') void flows.startAuth(card.id);");
+    // Only a sign-in still waiting for the same credential is reopened; anything else starts again.
+    expect(signIn).toContain(
+      "if (state.status !== 'waiting' || startedFor.current !== targetAuthIndex) start();"
+    );
     expect(signIn).toContain('if (state.url) tab.load(attemptOf.current, state.url);');
     expect(signIn).toContain("else if (state.status === 'error') tab.close(attemptOf.current);");
     // Without a built-in sign-in or a ready hub, it still opens OAuth Login on that hub.

@@ -177,6 +177,27 @@ describe('oauthApi.startAuth login proxy contract', () => {
  * auth_files_v8.go) over proxyutil.Parse / ValidRequestProxy (sdk/proxyutil/proxy.go) and Go
  * 1.26 net/url.Parse. These verdicts were cross-checked against the Go implementation.
  */
+describe('oauthApi.startAuth targeted re-auth', () => {
+  test('a target credential is named by auth_index, in the query or with a proxy in the body', async () => {
+    const { sent } = captureTransport(ok);
+
+    await oauthApi.startAuth('anthropic', undefined, { targetAuthIndex: ' expired-7 ' });
+    await oauthApi.startAuth('codex', undefined, { targetAuthIndex: 'expired-8', proxyUrl: PROXY });
+    // A blank target is no target: the hub then adds or replaces by the account's identity.
+    await oauthApi.startAuth('codex', undefined, { targetAuthIndex: '  ' });
+
+    expect(sent.map(({ method, uri, body }) => [method, uri, body])).toEqual([
+      ['GET', '/oauth/auth-url?provider=claude&is_webui=true&auth_index=expired-7', undefined],
+      [
+        'POST',
+        '/oauth/auth-url',
+        { provider: 'codex', is_webui: true, auth_index: 'expired-8', proxy_url: PROXY },
+      ],
+      ['GET', '/oauth/auth-url?provider=codex&is_webui=true', undefined],
+    ]);
+  });
+});
+
 describe('login proxy validation mirrors the backend', () => {
   const accepted = [
     'socks5://user:pass@127.0.0.1:1080',

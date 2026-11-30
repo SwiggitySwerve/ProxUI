@@ -51,6 +51,7 @@ import { OAUTH_PROVIDERS } from '@/features/oauth/providers';
 import { canonicalCredentialProvider } from '@/domain/providerSources/ownership';
 import { PoolSignIn } from '@/features/quotaPool/PoolSignIn';
 import { usePendingTab } from '@/features/quotaPool/usePendingTab';
+import { normalizeAuthIndex } from '@/utils/authIndex';
 import styles from './AuthFileCard.module.scss';
 
 export type AuthFileCardProps = {
@@ -120,6 +121,8 @@ export function AuthFileCard(props: AuthFileCardProps) {
       canonicalCredentialProvider(card.id) ===
       canonicalCredentialProvider(String(file.type ?? file.provider ?? ''))
   );
+  // Signing in again names this credential, so the hub replaces exactly that file.
+  const signInAuthIndex = normalizeAuthIndex(file.authIndex ?? file['auth_index']);
   // The source provider remounts every card on a new session, so a click never outlives its hub.
   const [signInCount, setSignInCount] = useState(0);
   const signInTab = usePendingTab(session);
@@ -352,7 +355,7 @@ export function AuthFileCard(props: AuthFileCardProps) {
                 <IconInfo className={styles.warningIcon} size={14} />
                 <span>{describeStatus(statusWarning)}</span>
                 {statusWarning.kind === 'signin_expired' &&
-                  (signInCard ? (
+                  (signInCard && signInAuthIndex ? (
                     <button type="button" className={styles.warningAction} onClick={startSignIn}>
                       {t('quota_pool.signin_again')}
                     </button>
@@ -468,8 +471,14 @@ export function AuthFileCard(props: AuthFileCardProps) {
           </div>
         </footer>
       </div>
-      {signInCard && signInCount > 0 && (
-        <PoolSignIn session={session} card={signInCard} request={signInCount} tab={signInTab} />
+      {signInCard && signInAuthIndex && signInCount > 0 && (
+        <PoolSignIn
+          session={session}
+          card={signInCard}
+          request={signInCount}
+          tab={signInTab}
+          targetAuthIndex={signInAuthIndex}
+        />
       )}
     </article>
   );

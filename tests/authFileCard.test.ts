@@ -97,7 +97,8 @@ describe('auth file card sign-in expiry', () => {
   test('an expired sign-in offers a way to sign in again, from the warning itself', () => {
     const warning = source.split('{statusWarning && (')[1].split('<AuthFileCooldownSection')[0];
     expect(warning).toContain("statusWarning.kind === 'signin_expired'");
-    // The provider's sign-in opens from the click itself.
+    // The provider's sign-in opens from the click itself, for a credential it can name.
+    expect(warning).toContain('signInCard && signInAuthIndex ? (');
     expect(warning).toContain('onClick={startSignIn}');
     // A provider with no built-in sign-in still goes to OAuth Login, which names the hub.
     expect(warning).toContain('to={oauthPath(session.owner.instanceId)}');
@@ -112,6 +113,11 @@ describe('auth file card sign-in expiry', () => {
     expect(source).toContain('session={session}');
     expect(source).toContain('request={signInCount}');
     expect(source).toContain('tab={signInTab}');
+    // It names this credential, so the hub replaces exactly that file.
+    expect(source).toContain(
+      "const signInAuthIndex = normalizeAuthIndex(file.authIndex ?? file['auth_index']);"
+    );
+    expect(source).toContain('targetAuthIndex={signInAuthIndex}');
   });
 
   test('only a built-in credential type gets the built-in sign-in', () => {

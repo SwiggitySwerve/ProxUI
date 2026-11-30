@@ -317,6 +317,17 @@ describe('OAuth dialog secondary text', () => {
     expect(markup).not.toContain('manage it in Auth Files');
   });
 
+  test('signing one credential in again offers no other account after success', async () => {
+    const { markup: login } = await renderEn(dialog('codex', { status: 'success' }));
+    expect(login).toContain(en.auth_login.login_another_account);
+    // The re-auth is bound to the expired credential: another account belongs on OAuth Login.
+    const { markup } = await renderEn(
+      dialog('codex', { status: 'success' }, { anotherAccount: false })
+    );
+    expect(markup).toContain(en.auth_login.view_auth_files);
+    expect(markup).not.toContain(en.auth_login.login_another_account);
+  });
+
   test('the Vertex import form drops its description and moves the file hint into an InfoTip', async () => {
     const { markup } = await renderEn(
       createElement(VertexImportDialog, {

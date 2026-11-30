@@ -293,7 +293,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
     startPolling(provider, state, attempt, destination);
   };
 
-  const startAuth = async (provider: string) => {
+  const startAuth = async (provider: string, targetAuthIndex?: string) => {
     // A network error can stop polling while the server is still waiting. Require
     // explicit cancellation before replacing that Devin session.
     if (provider === 'devin' && states[provider]?.state) return;
@@ -334,7 +334,8 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
     // A new attempt never inherits the previous attempt's hub.
     pinned.current.delete(provider);
     try {
-      const destination = destinationOf(provider);
+      // Signing a credential in again stays on the hub that holds it: no other hub knows it.
+      const destination = targetAuthIndex ? session : destinationOf(provider);
       if (!destination) throw new Error(t('auth_login.destination_unavailable'));
       pinned.current.set(provider, destination);
       const card = providerCards.find((item) => item.id === provider);
@@ -343,6 +344,7 @@ export function useOAuthFlows({ providerCards, isFocused }: UseOAuthFlowsOptions
         webui: card?.kind === 'plugin' ? card.webui : undefined,
         exact: card?.kind === 'plugin',
         ...(proxyPlan.kind === 'proxy' ? { proxyUrl: proxyPlan.url } : {}),
+        targetAuthIndex,
       });
       if (!attempt.isCurrent()) return;
       if (!res.state) {
