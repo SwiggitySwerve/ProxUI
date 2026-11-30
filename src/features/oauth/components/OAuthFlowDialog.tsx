@@ -48,6 +48,8 @@ export interface OAuthFlowDialogProps {
   onCallbackSubmit: () => void;
   onViewAuthFiles: () => void;
   onClose: () => void;
+  /** False drops "Log in another account" after success: the sign-in was for one credential. */
+  anotherAccount?: boolean;
 }
 
 export function OAuthFlowDialog(props: OAuthFlowDialogProps) {
@@ -358,7 +360,7 @@ function FlowStatusBar({ providerId, state, text, onStart, onCancel }: OAuthFlow
   );
 }
 
-function SuccessView({ text, onStart, onViewAuthFiles }: OAuthFlowDialogProps) {
+function SuccessView({ text, onStart, onViewAuthFiles, anotherAccount }: OAuthFlowDialogProps) {
   const { t } = useTranslation();
   return (
     <div className={styles.result} role="status">
@@ -371,9 +373,11 @@ function SuccessView({ text, onStart, onViewAuthFiles }: OAuthFlowDialogProps) {
         <button type="button" className={styles.secondary} onClick={onViewAuthFiles}>
           {t('auth_login.view_auth_files')}
         </button>
-        <button type="button" className={styles.primary} onClick={onStart}>
-          {t('auth_login.login_another_account')}
-        </button>
+        {anotherAccount !== false && (
+          <button type="button" className={styles.primary} onClick={onStart}>
+            {t('auth_login.login_another_account')}
+          </button>
+        )}
       </div>
     </div>
   );

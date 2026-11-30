@@ -344,12 +344,14 @@ export function PoolCard({
   const [signIn, setSignIn] = useState<{
     session: SourceSession;
     count: number;
-    authIndex: string | undefined;
+    authIndex: string;
   } | null>(null);
   // The provider's sign-in page loads in a tab the click opens; a tab still blank is closed when
   // this card goes or the hub session changes.
   const signInTab = usePendingTab(signInSession);
-  const startSignIn = (session: SourceSession, authIndex: string | undefined) => {
+  const startSignIn = (session: SourceSession, accountId: string) => {
+    const authIndex = signInExpiredIds.get(accountId);
+    if (!authIndex) return;
     const count = signIn?.session === session ? signIn.count + 1 : 1;
     signInTab.open(count);
     setSignIn({ session, count, authIndex });
@@ -1249,9 +1251,7 @@ export function PoolCard({
                         <button
                           type="button"
                           className={styles.noteAction}
-                          onClick={() =>
-                            startSignIn(signInSession, signInExpiredIds.get(account.id))
-                          }
+                          onClick={() => startSignIn(signInSession, account.id)}
                         >
                           {t('quota_pool.signin_again')}
                         </button>

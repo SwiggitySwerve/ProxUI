@@ -16,8 +16,8 @@ interface PoolSignInProps {
   /** The hub holding the expired credential: the new sign-in replaces it there. */
   session: SourceSession;
   card: BuiltInOAuthProviderCard;
-  /** The expired credential, by auth index. Without it the hub adds or replaces by identity. */
-  targetAuthIndex?: string;
+  /** The expired credential, by auth index: the hub replaces exactly that file. */
+  targetAuthIndex: string;
   /** Each increase is one click on "Sign in again". */
   request: number;
   /** The tab each click opened (by its `request`), until the provider's page is loaded into it. */
@@ -102,6 +102,7 @@ function PoolSignInDialog({ card, request, tab, targetAuthIndex }: PoolSignInPro
       onCancel={() => void flows.cancelAuth(card.id)}
       onCallbackChange={(value) => flows.setCallbackInput(card.id, value)}
       onCallbackSubmit={() => void flows.submitCallback(card.id)}
+      anotherAccount={false}
       onViewAuthFiles={() => {
         close();
         navigate('/auth-files');

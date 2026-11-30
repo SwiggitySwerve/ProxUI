@@ -249,9 +249,13 @@ describe('pool card reads the sign-in state it shows', () => {
     expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
     // The click names the expired account's credential, so the hub replaces exactly that file,
     // on the hub that holds it (browser check: tests/browser/signInAgain.browser.ts).
-    expect(card).toContain('startSignIn(signInSession, signInExpiredIds.get(account.id))');
+    expect(card).toContain('onClick={() => startSignIn(signInSession, account.id)}');
+    expect(card).toContain('const authIndex = signInExpiredIds.get(accountId);');
     expect(card).toContain('targetAuthIndex={signIn.authIndex}');
     expect(signIn).toContain('void flows.startAuth(card.id, targetAuthIndex);');
+    // The card's action is always bound to one credential; another account is OAuth Login's.
+    expect(signIn).toContain('targetAuthIndex: string;');
+    expect(signIn).toContain('anotherAccount={false}');
     expect(flows).toContain(
       'const destination = targetAuthIndex ? session : destinationOf(provider);'
     );
