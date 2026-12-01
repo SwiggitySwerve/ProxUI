@@ -358,18 +358,16 @@ JSON
     expect(parsed?.plan).toBe('g1-ultra-tier');
   });
 
-  test('trips stop flag without calling /usage when agy version mismatches, and pauses subsequent runs', () => {
+  test('trips stop flag without calling /usage when agy version is unreadable, and pauses subsequent runs', () => {
     const markerDir = tempDir('prox-agy-marker-');
     const calledFile = join(markerDir, 'called');
     const { result, stopFlag, dataDir, snapshotPath } = runHelper(`#!/usr/bin/env bash
-if [[ "$1" == "--version" ]]; then echo "1.6.0"; exit 0; fi
+if [[ "$1" == "--version" ]]; then echo ""; exit 0; fi
 echo "called" > "${calledFile}"
 exit 0
 `);
     expect(result.status).toBe(1);
-    expect(readFileSync(stopFlag, 'utf8')).toContain(
-      'unexpected-agy-version:1.6.0:expected:1.5.17'
-    );
+    expect(readFileSync(stopFlag, 'utf8')).toContain('unreadable-agy-version');
     expect(() => readFileSync(calledFile)).toThrow();
     expect(() => readFileSync(snapshotPath)).toThrow();
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Event-driven recovery check and timer watchdog for `prox-agy-usage`.
 # Triggered immediately by `prox-agy-recover.path` when the circuit breaker trips and periodically
-# by `prox-agy-recover.timer`. Serialized with `prox-agy-usage.sh` under `.agy.lock`; persists the
-# consumed attempt as `hard_stop` BEFORE launching the bounded single probe, preserves any specific
-# classified reason/version written by the probe, and dispatches external hooks only after releasing
-# `.agy.lock`.
+# by `prox-agy-recover.timer`. Whatever tripped the breaker, it runs one bounded probe once an hour
+# has passed since the trip or the last probe, so `agy` is called at most hourly while tripped.
+# Serialized with `prox-agy-usage.sh` under `.agy.lock`; restamps the flag BEFORE launching the
+# probe so a crash still waits a full hour, preserves any specific classified reason/version written
+# by the probe, and dispatches external hooks only after releasing `.agy.lock`.
 set -euo pipefail
 
 export PATH="$HOME/.local/bin:$PATH"
@@ -19,8 +20,8 @@ AGY_EVENTS_PATH="${AGY_EVENTS_PATH:-$AGY_DATA_DIR/agy-events.jsonl}"
 AGY_EVENT_HOOK="${AGY_EVENT_HOOK:-}"
 AGY_USAGE_SCRIPT="${AGY_USAGE_SCRIPT:-$SCRIPT_DIR/prox-agy-usage.sh}"
 AGY_TIMER_UNIT="${AGY_TIMER_UNIT:-prox-agy-usage.timer}"
-AGY_RECOVERY_COOLDOWN_SEC="${AGY_RECOVERY_COOLDOWN_SEC:-1800}"
-AGY_MAX_AUTO_RECOVERIES="${AGY_MAX_AUTO_RECOVERIES:-1}"
+# Fixed, not configurable: while tripped, `agy` is called at most once an hour.
+AGY_RECOVERY_COOLDOWN_SEC=3600
 AGY_PROBE_TIMEOUT_SEC="${AGY_PROBE_TIMEOUT_SEC:-120}"
 AGY_PROBE_KILL_AFTER_SEC="${AGY_PROBE_KILL_AFTER_SEC:-5}"
 SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
@@ -70,18 +71,17 @@ if [[ ! -e "$AGY_STOP_FLAG" ]]; then
   exit 0
 fi
 
-# Circuit breaker is open: inspect stop flag and decide defer vs bounded single probe.
-decision=$(node - "$AGY_STOP_FLAG" "$AGY_RECOVERY_COOLDOWN_SEC" "$AGY_MAX_AUTO_RECOVERIES" "${NOW_MS:-}" <<'NODE'
+# Circuit breaker is open: inspect stop flag and decide defer vs hourly probe.
+decision=$(node - "$AGY_STOP_FLAG" "$AGY_RECOVERY_COOLDOWN_SEC" "${NOW_MS:-}" <<'NODE'
 const fs = require('node:fs');
 
-const [flagPath, cooldownSecRaw, maxAttemptsRaw, nowOverride] = process.argv.slice(2);
+const [flagPath, cooldownSecRaw, nowOverride] = process.argv.slice(2);
 const nowMs = nowOverride && /^\d+$/.test(nowOverride) ? Number(nowOverride) : Date.now();
 const cooldownMs = Math.max(0, Number(cooldownSecRaw) || 0) * 1000;
-const maxAttempts = Math.max(0, Number(maxAttemptsRaw) || 0);
 
 let category = 'hard_stop';
 let reason = 'legacy-or-malformed-flag';
-let attempts = maxAttempts;
+let attempts = 0;
 let trippedAtMs = Math.floor(fs.statSync(flagPath).mtimeMs);
 let agyVersion = '';
 
@@ -102,12 +102,7 @@ try {
   // Keep conservative hard_stop defaults.
 }
 
-let action = 'defer-hard-stop';
-if (category === 'version_changed') {
-  action = 'defer-version';
-} else if (category === 'transient' && attempts < maxAttempts) {
-  action = nowMs - trippedAtMs >= cooldownMs ? 'probe' : 'defer-cooldown';
-}
+const action = nowMs - trippedAtMs >= cooldownMs ? 'probe' : 'defer';
 
 process.stdout.write(`${action}\t${category}\t${reason}\t${trippedAtMs}\t${attempts}\t${agyVersion}\n`);
 NODE
@@ -116,28 +111,21 @@ NODE
 IFS=$'\t' read -r action category flag_reason tripped_at_ms attempts agy_version <<< "$decision"
 
 case "$action" in
-  defer-version)
-    queue_event "$AGY_EVENTS_PATH" "recovery_check_deferred" "version_changed" "manual-version-review" "$agy_version" "$tripped_at_ms"
-    echo "prox-agy-recover: version_changed ($flag_reason); awaiting manual review." >&2
-    ;;
-  defer-hard-stop)
-    queue_event "$AGY_EVENTS_PATH" "recovery_check_deferred" "hard_stop" "hard-stop-manual-clear" "$agy_version" "$tripped_at_ms"
-    echo "prox-agy-recover: hard_stop ($flag_reason); awaiting manual clear." >&2
-    ;;
-  defer-cooldown)
-    queue_event "$AGY_EVENTS_PATH" "recovery_check_deferred" "transient" "cooldown-pending" "$agy_version" "$tripped_at_ms"
-    echo "prox-agy-recover: transient ($flag_reason); waiting out cooldown before single probe." >&2
+  defer)
+    queue_event "$AGY_EVENTS_PATH" "recovery_check_deferred" "$category" "hourly-retry-pending" "$agy_version" "$tripped_at_ms"
+    echo "prox-agy-recover: $category ($flag_reason); next probe once an hour has passed." >&2
     ;;
   probe)
-    # Consume the recovery attempt BEFORE invoking the probe so a timeout, crash, or failed
-    # snapshot write can never leave the breaker retryable.
+    # Restamp the flag BEFORE invoking the probe so a timeout, crash, or failed snapshot write
+    # still waits a full hour before the next probe.
     next_attempts=$((attempts + 1))
-    queue_event "$AGY_EVENTS_PATH" "recovery_check_started" "transient" "cooldown-elapsed" "$agy_version" "$tripped_at_ms"
-    agy_write_stop_flag "$AGY_STOP_FLAG" "hard_stop" "recovery-probe-in-flight" "$agy_version" "$next_attempts"
+    queue_event "$AGY_EVENTS_PATH" "recovery_check_started" "$category" "hour-elapsed" "$agy_version" "$tripped_at_ms"
+    agy_write_stop_flag "$AGY_STOP_FLAG" "$category" "recovery-probe-in-flight" "$agy_version" "$next_attempts"
     probe_ok=0
     AGY_RECOVERY_PROBE=1 agy_run_with_timeout "$AGY_PROBE_TIMEOUT_SEC" "$AGY_PROBE_KILL_AFTER_SEC" "$AGY_USAGE_SCRIPT" && probe_ok=1 || probe_ok=0
     if ((probe_ok == 1)); then
-      queue_event "$AGY_EVENTS_PATH" "recovery_check_passed" "recovery" "probe-succeeded" "$agy_version"
+      # The flag's version may predate a self-update; the snapshot carries the probed version.
+      queue_event "$AGY_EVENTS_PATH" "recovery_check_passed" "recovery" "probe-succeeded"
       restart_timer_if_enabled "recovered-from-circuit-breaker"
     else
       # Preserve the probe's classified flag (reason AND version) when it recorded one; only write
@@ -162,8 +150,8 @@ NODE
         final_version="$agy_version"
         agy_write_stop_flag "$AGY_STOP_FLAG" "hard_stop" "$final_reason" "$final_version" "$next_attempts"
       fi
-      queue_event "$AGY_EVENTS_PATH" "recovery_check_escalated" "hard_stop" "$final_reason" "$final_version" "$tripped_at_ms"
-      echo "prox-agy-recover: single recovery probe failed ($final_reason); escalated to hard_stop." >&2
+      queue_event "$AGY_EVENTS_PATH" "recovery_check_failed" "hard_stop" "$final_reason" "$final_version" "$tripped_at_ms"
+      echo "prox-agy-recover: recovery probe failed ($final_reason); retrying in an hour." >&2
     fi
     ;;
 esac

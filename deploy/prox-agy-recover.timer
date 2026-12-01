@@ -1,8 +1,8 @@
 [Unit]
-Description=Periodic agy circuit-breaker recovery check and timer watchdog (disabled by default)
+Description=Periodic agy circuit-breaker recovery check and timer watchdog every 10 minutes (disabled by default)
 
 [Timer]
-OnCalendar=*:5/30
+OnCalendar=*:5/10
 RandomizedDelaySec=15s
 Persistent=false
 
