@@ -101,8 +101,9 @@ if ((version_exit == 124 || version_exit == 137)); then
 fi
 actual_version=$(head -n 1 "$version_file")
 # Only a clean exit with a dotted version number (surrounding whitespace allowed) counts; anything
-# else never reaches /usage or the logs.
-if ((version_exit != 0)) || [[ ! "$actual_version" =~ ^[[:space:]]*([0-9]+(\.[0-9]+)+)[[:space:]]*$ ]]; then
+# else never reaches /usage or the logs. Bash drops NUL bytes in $(...), so reject them first.
+if ((version_exit != 0)) || ! tr -d '\000' < "$version_file" | cmp -s - "$version_file" ||
+  [[ ! "$actual_version" =~ ^[[:space:]]*([0-9]+(\.[0-9]+)+)[[:space:]]*$ ]]; then
   trip_stop_flag "hard_stop" "unreadable-agy-version"
 fi
 actual_version="${BASH_REMATCH[1]}"
