@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +53,7 @@ function setupHarness(options: {
   const systemctlLog = join(dir, 'systemctl.log');
   const hookLog = join(dir, 'hook.log');
   const agyCallLog = join(dir, 'agy-calls.log');
+  const failurePath = join(dir, 'state', 'last-failure.txt');
 
   writeFileSync(fakeAgy, options.agyBehavior.replaceAll('__CALL_LOG__', agyCallLog), {
     mode: 0o755,
@@ -95,6 +97,7 @@ cat >> "${hookLog}"
     AGY_SNAPSHOT_PATH: snapshotPath,
     AGY_STOP_FLAG: stopFlag,
     AGY_EVENTS_PATH: eventsPath,
+    AGY_FAILURE_PATH: failurePath,
     AGY_EVENT_HOOK: fakeHook,
     AGY_USAGE_SCRIPT: USAGE_SCRIPT,
     SYSTEMCTL_BIN: fakeSystemctl,
@@ -131,6 +134,7 @@ cat >> "${hookLog}"
     systemctlLog,
     hookLog,
     agyCallLog,
+    failurePath,
     runUsage,
     runRecover,
     readEvents,
@@ -458,6 +462,7 @@ sleep 6
         AGY_SNAPSHOT_PATH: h.snapshotPath,
         AGY_STOP_FLAG: h.stopFlag,
         AGY_EVENTS_PATH: h.eventsPath,
+        AGY_FAILURE_PATH: h.failurePath,
         AGY_EVENT_HOOK: slowHook,
         NOW_MS: String(BASE_NOW),
       },
@@ -584,6 +589,49 @@ JSON
     const passed = h.readEvents().find((e) => e.event === 'recovery_check_passed');
     expect(passed).toBeDefined();
     expect(passed?.agyVersion).toBeUndefined();
+  });
+
+  test('a trip keeps the last failed output (emails masked, 0600) and the next trip overwrites it', () => {
+    const missing5h = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: unknown[] }[] } };
+    };
+    missing5h.command.data.groups[0].buckets = [missing5h.command.data.groups[0].buckets[0]];
+    const modeFile = join(tempDir('prox-agy-lastfail-'), 'mode');
+    writeFileSync(modeFile, 'drift');
+    const h = setupHarness({
+      agyBehavior: `#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
+echo "usage" >> "__CALL_LOG__"
+if [[ "$(cat "${modeFile}")" == "drift" ]]; then
+  echo "note: signed in as someone@example.com" >&2
+  cat <<'JSON'
+${JSON.stringify(missing5h)}
+JSON
+  exit 0
+fi
+echo "HTTP 403 TOS_VIOLATION" >&2
+exit 1
+`,
+    });
+
+    expect(h.runUsage(BASE_NOW).status).toBe(1);
+    const saved = readFileSync(h.failurePath, 'utf8');
+    expect(statSync(h.failurePath).mode & 0o777).toBe(0o600);
+    expect(saved).toContain('validation-failed');
+    expect(saved).toContain('"gemini-weekly"');
+    expect(saved).toContain('signed in as [email]');
+    expect(saved).not.toContain('someone@example.com');
+    // Raw output stays out of the flag and the events the server reads.
+    expect(readFileSync(h.stopFlag, 'utf8')).not.toContain('gemini-weekly');
+    expect(readFileSync(h.eventsPath, 'utf8')).not.toContain('signed in');
+
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'denied');
+    expect(h.runUsage(BASE_NOW + 600_000).status).toBe(1);
+    const second = readFileSync(h.failurePath, 'utf8');
+    expect(second).toContain('auth-or-policy-error');
+    expect(second).toContain('TOS_VIOLATION');
+    expect(second).not.toContain('validation-failed');
   });
 
   test('writes a shell fallback hard-stop flag before calling agy when node is unavailable on PATH', () => {

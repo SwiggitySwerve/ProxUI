@@ -76,7 +76,9 @@ export function normalizeAgyCliUsage(usage: unknown): AntigravityQuotaSummaryPay
       ) {
         return null;
       }
-      const remaining = rawBucket.remaining_fraction;
+      // `agy` is a Go CLI that tags this field `omitempty`, so an exhausted bucket (exactly 0)
+      // omits it. Absent means 0 remaining; present but invalid is still schema drift.
+      const remaining = 'remaining_fraction' in rawBucket ? rawBucket.remaining_fraction : 0;
       if (
         typeof remaining !== 'number' ||
         !Number.isFinite(remaining) ||

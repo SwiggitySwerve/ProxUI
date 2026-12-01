@@ -20,6 +20,8 @@ AGY_STOP_FLAG="${AGY_STOP_FLAG:-$AGY_DATA_DIR/agy-usage.stopped}"
 AGY_EVENTS_PATH="${AGY_EVENTS_PATH:-$AGY_DATA_DIR/agy-events.jsonl}"
 AGY_EVENT_HOOK="${AGY_EVENT_HOOK:-}"
 AGY_WORKDIR="${AGY_WORKDIR:-$AGY_DATA_DIR/agy-cwd}"
+# Outside the prox-history data mount, so the server never sees raw CLI text.
+AGY_FAILURE_PATH="${AGY_FAILURE_PATH:-$HOME/.local/state/prox-agy/last-failure.txt}"
 AGY_INSTANCE_ID="${AGY_INSTANCE_ID:-gemini-primary}"
 AGY_SOURCE_LABEL="${AGY_SOURCE_LABEL:-Gemini}"
 AGY_PLAN="${AGY_PLAN:-g1-ultra-tier}"
@@ -51,6 +53,28 @@ if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
   exit 0
 fi
 
+# Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip, each
+# part capped at 64 KiB with NUL bytes dropped and email addresses masked.
+save_last_failure() {
+  local reason="$1"
+  local dir tmp part label path
+  dir=$(dirname "$AGY_FAILURE_PATH")
+  mkdir -p -m 700 "$dir" && tmp=$(mktemp "$dir/.last-failure.XXXXXX") || return 0
+  {
+    printf 'at: %s\nreason: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason"
+    for part in "version:${version_file:-}" "stdout:${raw_file:-}" "stderr:${err_file:-}"; do
+      label="${part%%:*}"
+      path="${part#*:}"
+      printf '\n--- %s ---\n' "$label"
+      if [[ -n "$path" && -f "$path" ]]; then
+        head -c 65536 -- "$path" | tr -d '\000' |
+          sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[email]/g'
+      fi
+    done
+  } > "$tmp"
+  mv -T -f -- "$tmp" "$AGY_FAILURE_PATH" || rm -f -- "$tmp"
+}
+
 trip_stop_flag() {
   local category="$1"
   local reason="$2"
@@ -65,6 +89,7 @@ trip_stop_flag() {
   # Always persist the stop flag first, then record the event, then release `.agy.lock` BEFORE
   # invoking any external event hook so a slow hook never blocks `prox-agy-recover.path`.
   agy_write_stop_flag "$AGY_STOP_FLAG" "$final_category" "$reason" "$version" "$attempts"
+  save_last_failure "$final_category: $reason" || true
   if [[ "$AGY_RECOVERY_PROBE" != "1" ]]; then
     event_line=$(agy_record_event "$AGY_EVENTS_PATH" "circuit_breaker_tripped" "$final_category" "$reason" "$version" || true)
   fi
@@ -177,15 +202,19 @@ for (const group of usage.command.data.groups) {
   }
   const isGemini = group.name.trim().toLowerCase() === 'gemini models';
   for (const bucket of group.buckets) {
+    if (!bucket || typeof bucket !== 'object') {
+      process.exit(7);
+    }
+    // `agy` omits remaining_fraction when it is exactly 0 (Go `omitempty`): absent means exhausted.
+    const remaining = 'remaining_fraction' in bucket ? bucket.remaining_fraction : 0;
     if (
-      !bucket ||
       typeof bucket.id !== 'string' ||
       typeof bucket.name !== 'string' ||
       typeof bucket.window !== 'string' ||
-      typeof bucket.remaining_fraction !== 'number' ||
-      !Number.isFinite(bucket.remaining_fraction) ||
-      bucket.remaining_fraction < 0 ||
-      bucket.remaining_fraction > 1 ||
+      typeof remaining !== 'number' ||
+      !Number.isFinite(remaining) ||
+      remaining < 0 ||
+      remaining > 1 ||
       typeof bucket.reset_time !== 'string' ||
       !Number.isFinite(Date.parse(bucket.reset_time))
     ) {

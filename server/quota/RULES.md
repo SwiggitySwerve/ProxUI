@@ -27,7 +27,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   watches a local JSON snapshot dropped by the host's official signed-in `agy -p "/usage"`
   helper (`deploy/prox-agy-usage.sh`). The ingest (`agySnapshot.ts`) accepts only zero-turn
   `SUCCESS` `/usage` payloads containing both `gemini-5h` and `gemini-weekly` under
-  `Gemini Models` (never writing missing-window nulls on schema drift), normalizes unused
+  `Gemini Models` (never writing missing-window nulls on schema drift), reads a bucket with
+  no `remaining_fraction` as 0 remaining (the Go CLI omits it when exhausted), normalizes unused
   `1970-01-01T00:00:00Z` reset timestamps to `null`, and reuses the single existing
   non-retired Antigravity account for that `instanceId` so stored history and plan history
   stay continuous. After 30 minutes without a fresh snapshot, the collector marks the
