@@ -88,7 +88,10 @@ past the last reviewed version, rejects any output containing an
 email address or missing `gemini-5h`/`gemini-weekly`, emits structured events to
 `~/.local/share/prox-history/agy-events.jsonl` (and optional `AGY_EVENT_HOOK`), and
 writes a classified circuit-breaker flag (`~/.local/share/prox-history/agy-usage.stopped`)
-on any unexpected failure so the 10-minute timer stops calling `agy`.
+on any unexpected failure so the 10-minute timer stops calling `agy`. Each trip also
+overwrites `~/.local/state/prox-agy/last-failure.txt` (0600, outside the `prox-history`
+mount) with that run's `--version`, stdout and stderr, emails masked, for diagnosis. A
+bucket that omits `remaining_fraction` is exhausted: `agy` drops the field when it is 0.
 
 When the circuit breaker trips, `prox-agy-recover.path` (`PathChanged=`) immediately runs
 `deploy/prox-agy-recover.sh`, and `prox-agy-recover.timer` runs every 10 minutes:

@@ -233,6 +233,25 @@ describe('agy CLI /usage snapshot normalization and validation', () => {
 
     expect(parseAgySnapshotEnvelope('{not json', NOW)).toBeNull();
   });
+
+  test('an exhausted bucket omits remaining_fraction (Go omitempty) and reads as 0 remaining', () => {
+    const exhausted = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: Record<string, unknown>[] }[] } };
+    };
+    delete exhausted.command.data.groups[0].buckets[0].remaining_fraction;
+    const { samples } = quotaSamples('antigravity', 'acct-1', normalizeAgyCliUsage(exhausted), NOW);
+    expect(samples.find((sample) => sample.window === 'weekly')).toMatchObject({
+      remainingPercent: 0,
+      resetAtMs: Date.parse('2026-12-02T17:48:21Z'),
+    });
+
+    // A present but non-numeric value is still schema drift, not exhaustion.
+    for (const bad of [null, '0', -0.1, 1.1]) {
+      const drifted = structuredClone(exhausted);
+      drifted.command.data.groups[0].buckets[0].remaining_fraction = bad;
+      expect(normalizeAgyCliUsage(drifted)).toBeNull();
+    }
+  });
 });
 
 describe('QuotaCollector local agy file-drop ingest', () => {
@@ -335,12 +354,29 @@ describe('deploy/prox-agy-usage.sh safety gates', () => {
         AGY_DATA_DIR: dataDir,
         AGY_SNAPSHOT_PATH: snapshotPath,
         AGY_STOP_FLAG: stopFlag,
+        HOME: dir,
         ...extraEnv,
       },
       encoding: 'utf8',
     });
     return { result, snapshotPath, stopFlag, dataDir };
   }
+
+  test('accepts an exhausted Gemini weekly bucket that omits remaining_fraction', () => {
+    const exhausted = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: Record<string, unknown>[] }[] } };
+    };
+    delete exhausted.command.data.groups[0].buckets[0].remaining_fraction;
+    const { result, snapshotPath, stopFlag } = runHelper(`#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
+cat <<'JSON'
+${JSON.stringify(exhausted)}
+JSON
+`);
+    expect(result.status).toBe(0);
+    expect(() => readFileSync(stopFlag)).toThrow();
+    expect(parseAgySnapshotEnvelope(readFileSync(snapshotPath, 'utf8'), Date.now())).not.toBeNull();
+  });
 
   test('writes a valid 0600 snapshot atomically on matching version and clean JSON', () => {
     const fixtureJson = JSON.stringify(IN_USE_FIXTURE);

@@ -6,6 +6,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  statSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,6 +53,8 @@ function setupHarness(options: {
   const systemctlLog = join(dir, 'systemctl.log');
   const hookLog = join(dir, 'hook.log');
   const agyCallLog = join(dir, 'agy-calls.log');
+  // The diagnostic file lives under $HOME; tests point HOME at the temp dir.
+  const failurePath = join(dir, '.local', 'state', 'prox-agy', 'last-failure.txt');
 
   writeFileSync(fakeAgy, options.agyBehavior.replaceAll('__CALL_LOG__', agyCallLog), {
     mode: 0o755,
@@ -95,6 +98,7 @@ cat >> "${hookLog}"
     AGY_SNAPSHOT_PATH: snapshotPath,
     AGY_STOP_FLAG: stopFlag,
     AGY_EVENTS_PATH: eventsPath,
+    HOME: dir,
     AGY_EVENT_HOOK: fakeHook,
     AGY_USAGE_SCRIPT: USAGE_SCRIPT,
     SYSTEMCTL_BIN: fakeSystemctl,
@@ -131,6 +135,7 @@ cat >> "${hookLog}"
     systemctlLog,
     hookLog,
     agyCallLog,
+    failurePath,
     runUsage,
     runRecover,
     readEvents,
@@ -458,6 +463,7 @@ sleep 6
         AGY_SNAPSHOT_PATH: h.snapshotPath,
         AGY_STOP_FLAG: h.stopFlag,
         AGY_EVENTS_PATH: h.eventsPath,
+        HOME: h.dir,
         AGY_EVENT_HOOK: slowHook,
         NOW_MS: String(BASE_NOW),
       },
@@ -584,6 +590,105 @@ JSON
     const passed = h.readEvents().find((e) => e.event === 'recovery_check_passed');
     expect(passed).toBeDefined();
     expect(passed?.agyVersion).toBeUndefined();
+  });
+
+  test('a trip keeps the last failed output (emails masked, 0600) and the next trip overwrites it', () => {
+    const missing5h = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: unknown[] }[] } };
+    };
+    missing5h.command.data.groups[0].buckets = [missing5h.command.data.groups[0].buckets[0]];
+    const modeFile = join(tempDir('prox-agy-lastfail-'), 'mode');
+    writeFileSync(modeFile, 'drift');
+    const h = setupHarness({
+      agyBehavior: `#!/usr/bin/env bash
+mode="$(cat "${modeFile}")"
+if [[ "$1" == "--version" ]]; then
+  if [[ "$mode" == "version" ]]; then echo "agy: config unreadable" >&2; exit 2; fi
+  echo "1.5.17"; exit 0
+fi
+echo "usage" >> "__CALL_LOG__"
+if [[ "$mode" == "run" ]]; then
+  head -c 200000 /dev/zero | tr '\\0' 'a' >&2
+  exit 1
+fi
+if [[ "$mode" == "straddle" ]]; then
+  # 2197 x 30-byte lines put this address across byte 65920; masking shrinks the text to fit it.
+  for i in $(seq 1 2197); do echo "longlocalpart0001@example.com"; done >&2
+  echo "private.person@example.com" >&2
+  echo "DIAG-TAIL" >&2
+  exit 1
+fi
+if [[ "$mode" == "flood" ]]; then
+  for i in $(seq 1 20000); do printf 'a@b.cc '; done >&2
+  exit 1
+fi
+if [[ "$mode" == "drift" ]]; then
+  echo "note: signed in as someone@example.com" >&2
+  echo "owner: jane.o'neill+ops@example.com, other: a!b#c/d=e?f^g{h}i|j~k@example.com" >&2
+  cat <<'JSON'
+${JSON.stringify(missing5h)}
+JSON
+  exit 0
+fi
+echo "HTTP 403 TOS_VIOLATION" >&2
+exit 1
+`,
+    });
+
+    expect(h.runUsage(BASE_NOW).status).toBe(1);
+    const saved = readFileSync(h.failurePath, 'utf8');
+    expect(statSync(h.failurePath).mode & 0o777).toBe(0o600);
+    expect(saved).toContain('validation-failed');
+    expect(saved).toContain('"gemini-weekly"');
+    expect(saved).toContain('signed in as [email]');
+    expect(saved).not.toContain('someone@example.com');
+    // Every RFC 5322 local-part character is masked, not just the common ones.
+    expect(saved).toContain('owner: [email], other: [email]');
+    expect(saved).not.toContain('jane');
+    // Raw output stays out of the flag and the events the server reads.
+    expect(readFileSync(h.stopFlag, 'utf8')).not.toContain('gemini-weekly');
+    expect(readFileSync(h.eventsPath, 'utf8')).not.toContain('signed in');
+
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'denied');
+    expect(h.runUsage(BASE_NOW + 600_000).status).toBe(1);
+    const second = readFileSync(h.failurePath, 'utf8');
+    expect(second).toContain('auth-or-policy-error');
+    expect(second).toContain('TOS_VIOLATION');
+    expect(second).not.toContain('validation-failed');
+
+    // A failed --version keeps its stderr for diagnosis.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'version');
+    expect(h.runUsage(BASE_NOW + 1_200_000).status).toBe(1);
+    expect(readFileSync(h.failurePath, 'utf8')).toContain('agy: config unreadable');
+
+    // A long run with no address masks in linear time (no regex backtracking blow-up).
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'run');
+    const started = Date.now();
+    expect(h.runUsage(BASE_NOW + 1_500_000).status).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(readFileSync(h.failurePath, 'utf8')).toContain('aaaa');
+
+    // An address that crosses any input cut is still masked whole, and later lines survive.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'straddle');
+    expect(h.runUsage(BASE_NOW + 1_650_000).status).toBe(1);
+    const straddled = readFileSync(h.failurePath, 'utf8');
+    expect(straddled).not.toContain('private');
+    expect(straddled).not.toContain('@');
+    expect(straddled).toContain('DIAG-TAIL');
+
+    // The 64 KiB cap applies after masking, so masking can't grow a part past it.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'flood');
+    expect(h.runUsage(BASE_NOW + 1_800_000).status).toBe(1);
+    const flooded = readFileSync(h.failurePath, 'utf8');
+    const stderrPart = flooded.slice(flooded.indexOf('--- stderr ---'));
+    expect(stderrPart).toContain('[email]');
+    expect(stderrPart).not.toContain('@');
+    expect(Buffer.byteLength(stderrPart)).toBeLessThanOrEqual(65_536 + 32);
   });
 
   test('writes a shell fallback hard-stop flag before calling agy when node is unavailable on PATH', () => {

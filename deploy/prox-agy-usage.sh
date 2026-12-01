@@ -20,6 +20,8 @@ AGY_STOP_FLAG="${AGY_STOP_FLAG:-$AGY_DATA_DIR/agy-usage.stopped}"
 AGY_EVENTS_PATH="${AGY_EVENTS_PATH:-$AGY_DATA_DIR/agy-events.jsonl}"
 AGY_EVENT_HOOK="${AGY_EVENT_HOOK:-}"
 AGY_WORKDIR="${AGY_WORKDIR:-$AGY_DATA_DIR/agy-cwd}"
+# Fixed and outside the prox-history data mount, so the server never sees raw CLI text.
+AGY_FAILURE_PATH="$HOME/.local/state/prox-agy/last-failure.txt"
 AGY_INSTANCE_ID="${AGY_INSTANCE_ID:-gemini-primary}"
 AGY_SOURCE_LABEL="${AGY_SOURCE_LABEL:-Gemini}"
 AGY_PLAN="${AGY_PLAN:-g1-ultra-tier}"
@@ -51,6 +53,37 @@ if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
   exit 0
 fi
 
+# Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip. Each
+# part has NUL bytes dropped and every email address masked over the whole text, then is capped at
+# 64 KiB, so a cut can only shorten a mask, never expose part of an address. Bounded quantifiers
+# keep masking linear. A report that cannot be written in full is discarded so the previous one
+# stays intact.
+save_last_failure() {
+  local reason="$1"
+  local dir tmp part path
+  dir=$(dirname "$AGY_FAILURE_PATH")
+  mkdir -p -m 700 "$dir" && tmp=$(mktemp "$dir/.last-failure.XXXXXX") || return 0
+  if ! printf 'at: %s\nreason: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 0
+  fi
+  for part in "version:${version_file:-}" "stdout:${raw_file:-}" "stderr:${err_file:-}"; do
+    path="${part#*:}"
+    if ! printf '\n--- %s ---\n' "${part%%:*}" >> "$tmp" ||
+      { [[ -n "$path" && -f "$path" ]] && ! node -e '
+const text = require("node:fs").readFileSync(process.argv[1], "utf8")
+  .replace(/\0/g, "")
+  // Local part: every RFC 5322 atext character plus dots (\x27 is an apostrophe).
+  .replace(/[A-Z0-9!#$%&\x27*+\/=?^_`{|}~.-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/gi, "[email]");
+process.stdout.write(Buffer.from(text).subarray(0, 65536));
+' "$path" >> "$tmp"; }; then
+      rm -f -- "$tmp"
+      return 0
+    fi
+  done
+  mv -T -f -- "$tmp" "$AGY_FAILURE_PATH" || rm -f -- "$tmp"
+}
+
 trip_stop_flag() {
   local category="$1"
   local reason="$2"
@@ -68,6 +101,7 @@ trip_stop_flag() {
   if [[ "$AGY_RECOVERY_PROBE" != "1" ]]; then
     event_line=$(agy_record_event "$AGY_EVENTS_PATH" "circuit_breaker_tripped" "$final_category" "$reason" "$version" || true)
   fi
+  save_last_failure "$final_category: $reason" || true
   release_lock
   if [[ -n "$event_line" ]]; then
     agy_dispatch_hook "$event_line"
@@ -95,7 +129,7 @@ cleanup() {
 trap cleanup EXIT
 
 version_exit=0
-AGY_TIMEOUT_SAME_GROUP="$AGY_RECOVERY_PROBE" agy_run_with_timeout "$AGY_VERSION_TIMEOUT_SEC" "$AGY_KILL_AFTER_SEC" "$AGY_BIN" --version > "$version_file" 2>/dev/null || version_exit=$?
+AGY_TIMEOUT_SAME_GROUP="$AGY_RECOVERY_PROBE" agy_run_with_timeout "$AGY_VERSION_TIMEOUT_SEC" "$AGY_KILL_AFTER_SEC" "$AGY_BIN" --version > "$version_file" 2> "$err_file" || version_exit=$?
 if ((version_exit == 124 || version_exit == 137)); then
   trip_stop_flag "transient" "agy-version-timeout"
 fi
@@ -177,15 +211,19 @@ for (const group of usage.command.data.groups) {
   }
   const isGemini = group.name.trim().toLowerCase() === 'gemini models';
   for (const bucket of group.buckets) {
+    if (!bucket || typeof bucket !== 'object') {
+      process.exit(7);
+    }
+    // `agy` omits remaining_fraction when it is exactly 0 (Go `omitempty`): absent means exhausted.
+    const remaining = 'remaining_fraction' in bucket ? bucket.remaining_fraction : 0;
     if (
-      !bucket ||
       typeof bucket.id !== 'string' ||
       typeof bucket.name !== 'string' ||
       typeof bucket.window !== 'string' ||
-      typeof bucket.remaining_fraction !== 'number' ||
-      !Number.isFinite(bucket.remaining_fraction) ||
-      bucket.remaining_fraction < 0 ||
-      bucket.remaining_fraction > 1 ||
+      typeof remaining !== 'number' ||
+      !Number.isFinite(remaining) ||
+      remaining < 0 ||
+      remaining > 1 ||
       typeof bucket.reset_time !== 'string' ||
       !Number.isFinite(Date.parse(bucket.reset_time))
     ) {
