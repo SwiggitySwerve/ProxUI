@@ -20,7 +20,8 @@ AGY_EVENTS_PATH="${AGY_EVENTS_PATH:-$AGY_DATA_DIR/agy-events.jsonl}"
 AGY_EVENT_HOOK="${AGY_EVENT_HOOK:-}"
 AGY_USAGE_SCRIPT="${AGY_USAGE_SCRIPT:-$SCRIPT_DIR/prox-agy-usage.sh}"
 AGY_TIMER_UNIT="${AGY_TIMER_UNIT:-prox-agy-usage.timer}"
-AGY_RECOVERY_COOLDOWN_SEC="${AGY_RECOVERY_COOLDOWN_SEC:-3600}"
+# Fixed, not configurable: while tripped, `agy` is called at most once an hour.
+AGY_RECOVERY_COOLDOWN_SEC=3600
 AGY_PROBE_TIMEOUT_SEC="${AGY_PROBE_TIMEOUT_SEC:-120}"
 AGY_PROBE_KILL_AFTER_SEC="${AGY_PROBE_KILL_AFTER_SEC:-5}"
 SYSTEMCTL_BIN="${SYSTEMCTL_BIN:-systemctl}"
@@ -123,7 +124,8 @@ case "$action" in
     probe_ok=0
     AGY_RECOVERY_PROBE=1 agy_run_with_timeout "$AGY_PROBE_TIMEOUT_SEC" "$AGY_PROBE_KILL_AFTER_SEC" "$AGY_USAGE_SCRIPT" && probe_ok=1 || probe_ok=0
     if ((probe_ok == 1)); then
-      queue_event "$AGY_EVENTS_PATH" "recovery_check_passed" "recovery" "probe-succeeded" "$agy_version"
+      # The flag's version may predate a self-update; the snapshot carries the probed version.
+      queue_event "$AGY_EVENTS_PATH" "recovery_check_passed" "recovery" "probe-succeeded"
       restart_timer_if_enabled "recovered-from-circuit-breaker"
     else
       # Preserve the probe's classified flag (reason AND version) when it recorded one; only write

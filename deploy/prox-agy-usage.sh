@@ -100,11 +100,13 @@ if ((version_exit == 124 || version_exit == 137)); then
   trip_stop_flag "transient" "agy-version-timeout"
 fi
 actual_version=$(head -n 1 "$version_file" | tr -d '[:space:]')
-if [[ -z "$actual_version" ]]; then
+# Only a clean exit with a dotted version number counts; anything else never reaches /usage or the logs.
+if ((version_exit != 0)) || [[ ! "$actual_version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
   trip_stop_flag "hard_stop" "unreadable-agy-version"
 fi
 if [[ "$actual_version" != "$AGY_EXPECTED_VERSION" ]]; then
-  # Deduplicated per version, so a self-update is logged once. No hook: this is not a breaker transition.
+  # Deduplicated per version against the retained event log (last 200 events). No hook: this is
+  # not a breaker transition.
   agy_record_event "$AGY_EVENTS_PATH" "agy_version_changed" "recovery" "agy-version:${actual_version}:previous:${AGY_EXPECTED_VERSION}" "$actual_version" "$actual_version" >/dev/null
 fi
 

@@ -534,6 +534,56 @@ exit 1
     expect(lastEvt?.agyVersion).toBeUndefined();
   });
 
+  test('a failed or garbled --version trips hard_stop without calling /usage or logging the output', () => {
+    for (const versionCmd of [
+      'echo "contact user@example.com"; exit 2',
+      'echo "not a version"; exit 0',
+    ]) {
+      const h = setupHarness({
+        agyBehavior: `#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then ${versionCmd}; fi
+echo "usage" >> "__CALL_LOG__"
+exit 0
+`,
+      });
+      expect(h.runUsage(BASE_NOW).status).toBe(1);
+      expect(existsSync(h.agyCallLog)).toBe(false);
+      const flag = readFileSync(h.stopFlag, 'utf8');
+      expect(flag).toContain('unreadable-agy-version');
+      expect(flag).not.toContain('example.com');
+      expect(flag).not.toContain('not a version');
+      expect(readFileSync(h.eventsPath, 'utf8')).not.toContain('example.com');
+      expect(h.readEvents().map((e) => e.event)).toEqual(['circuit_breaker_tripped']);
+    }
+  });
+
+  test('recovery_check_passed does not report the stale version from the stop flag', () => {
+    const fixtureJson = JSON.stringify(IN_USE_FIXTURE);
+    const h = setupHarness({
+      agyBehavior: `#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
+echo "usage" >> "__CALL_LOG__"
+cat <<'JSON'
+${fixtureJson}
+JSON
+`,
+    });
+    mkdirSync(h.dataDir, { recursive: true });
+    writeFileSync(
+      h.stopFlag,
+      JSON.stringify({
+        category: 'transient',
+        reason: 'x',
+        trippedAtMs: BASE_NOW,
+        agyVersion: '1.0.0',
+      })
+    );
+    expect(h.runRecover(BASE_NOW + HOUR_MS).status).toBe(0);
+    const passed = h.readEvents().find((e) => e.event === 'recovery_check_passed');
+    expect(passed).toBeDefined();
+    expect(passed?.agyVersion).toBeUndefined();
+  });
+
   test('writes a shell fallback hard-stop flag before calling agy when node is unavailable on PATH', () => {
     const h = setupHarness({
       agyBehavior: `#!/usr/bin/env bash
