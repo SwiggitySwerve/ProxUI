@@ -354,7 +354,7 @@ describe('deploy/prox-agy-usage.sh safety gates', () => {
         AGY_DATA_DIR: dataDir,
         AGY_SNAPSHOT_PATH: snapshotPath,
         AGY_STOP_FLAG: stopFlag,
-        AGY_FAILURE_PATH: join(dir, 'state', 'last-failure.txt'),
+        HOME: dir,
         ...extraEnv,
       },
       encoding: 'utf8',

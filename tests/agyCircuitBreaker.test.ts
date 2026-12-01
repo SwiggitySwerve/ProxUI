@@ -53,7 +53,8 @@ function setupHarness(options: {
   const systemctlLog = join(dir, 'systemctl.log');
   const hookLog = join(dir, 'hook.log');
   const agyCallLog = join(dir, 'agy-calls.log');
-  const failurePath = join(dir, 'state', 'last-failure.txt');
+  // The diagnostic file lives under $HOME; tests point HOME at the temp dir.
+  const failurePath = join(dir, '.local', 'state', 'prox-agy', 'last-failure.txt');
 
   writeFileSync(fakeAgy, options.agyBehavior.replaceAll('__CALL_LOG__', agyCallLog), {
     mode: 0o755,
@@ -97,7 +98,7 @@ cat >> "${hookLog}"
     AGY_SNAPSHOT_PATH: snapshotPath,
     AGY_STOP_FLAG: stopFlag,
     AGY_EVENTS_PATH: eventsPath,
-    AGY_FAILURE_PATH: failurePath,
+    HOME: dir,
     AGY_EVENT_HOOK: fakeHook,
     AGY_USAGE_SCRIPT: USAGE_SCRIPT,
     SYSTEMCTL_BIN: fakeSystemctl,
@@ -462,7 +463,7 @@ sleep 6
         AGY_SNAPSHOT_PATH: h.snapshotPath,
         AGY_STOP_FLAG: h.stopFlag,
         AGY_EVENTS_PATH: h.eventsPath,
-        AGY_FAILURE_PATH: h.failurePath,
+        HOME: h.dir,
         AGY_EVENT_HOOK: slowHook,
         NOW_MS: String(BASE_NOW),
       },
@@ -600,9 +601,17 @@ JSON
     writeFileSync(modeFile, 'drift');
     const h = setupHarness({
       agyBehavior: `#!/usr/bin/env bash
-if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
+mode="$(cat "${modeFile}")"
+if [[ "$1" == "--version" ]]; then
+  if [[ "$mode" == "version" ]]; then echo "agy: config unreadable" >&2; exit 2; fi
+  echo "1.5.17"; exit 0
+fi
 echo "usage" >> "__CALL_LOG__"
-if [[ "$(cat "${modeFile}")" == "drift" ]]; then
+if [[ "$mode" == "flood" ]]; then
+  for i in $(seq 1 20000); do printf 'a@b.cc '; done >&2
+  exit 1
+fi
+if [[ "$mode" == "drift" ]]; then
   echo "note: signed in as someone@example.com" >&2
   cat <<'JSON'
 ${JSON.stringify(missing5h)}
@@ -632,6 +641,22 @@ exit 1
     expect(second).toContain('auth-or-policy-error');
     expect(second).toContain('TOS_VIOLATION');
     expect(second).not.toContain('validation-failed');
+
+    // A failed --version keeps its stderr for diagnosis.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'version');
+    expect(h.runUsage(BASE_NOW + 1_200_000).status).toBe(1);
+    expect(readFileSync(h.failurePath, 'utf8')).toContain('agy: config unreadable');
+
+    // The 64 KiB cap applies after masking, so masking can't grow a part past it.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'flood');
+    expect(h.runUsage(BASE_NOW + 1_800_000).status).toBe(1);
+    const flooded = readFileSync(h.failurePath, 'utf8');
+    const stderrPart = flooded.slice(flooded.indexOf('--- stderr ---'));
+    expect(stderrPart).toContain('[email]');
+    expect(stderrPart).not.toContain('@');
+    expect(Buffer.byteLength(stderrPart)).toBeLessThanOrEqual(65_536 + 32);
   });
 
   test('writes a shell fallback hard-stop flag before calling agy when node is unavailable on PATH', () => {

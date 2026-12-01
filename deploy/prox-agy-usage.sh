@@ -20,8 +20,8 @@ AGY_STOP_FLAG="${AGY_STOP_FLAG:-$AGY_DATA_DIR/agy-usage.stopped}"
 AGY_EVENTS_PATH="${AGY_EVENTS_PATH:-$AGY_DATA_DIR/agy-events.jsonl}"
 AGY_EVENT_HOOK="${AGY_EVENT_HOOK:-}"
 AGY_WORKDIR="${AGY_WORKDIR:-$AGY_DATA_DIR/agy-cwd}"
-# Outside the prox-history data mount, so the server never sees raw CLI text.
-AGY_FAILURE_PATH="${AGY_FAILURE_PATH:-$HOME/.local/state/prox-agy/last-failure.txt}"
+# Fixed and outside the prox-history data mount, so the server never sees raw CLI text.
+AGY_FAILURE_PATH="$HOME/.local/state/prox-agy/last-failure.txt"
 AGY_INSTANCE_ID="${AGY_INSTANCE_ID:-gemini-primary}"
 AGY_SOURCE_LABEL="${AGY_SOURCE_LABEL:-Gemini}"
 AGY_PLAN="${AGY_PLAN:-g1-ultra-tier}"
@@ -53,25 +53,31 @@ if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
   exit 0
 fi
 
-# Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip, each
-# part capped at 64 KiB with NUL bytes dropped and email addresses masked.
+# Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip. Each
+# part has NUL bytes dropped and email addresses masked, then is capped at 64 KiB. A report that
+# cannot be written in full is discarded so the previous one stays intact.
 save_last_failure() {
   local reason="$1"
-  local dir tmp part label path
+  local dir tmp part path
   dir=$(dirname "$AGY_FAILURE_PATH")
   mkdir -p -m 700 "$dir" && tmp=$(mktemp "$dir/.last-failure.XXXXXX") || return 0
-  {
-    printf 'at: %s\nreason: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason"
-    for part in "version:${version_file:-}" "stdout:${raw_file:-}" "stderr:${err_file:-}"; do
-      label="${part%%:*}"
-      path="${part#*:}"
-      printf '\n--- %s ---\n' "$label"
-      if [[ -n "$path" && -f "$path" ]]; then
-        head -c 65536 -- "$path" | tr -d '\000' |
-          sed -E 's/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/[email]/g'
-      fi
-    done
-  } > "$tmp"
+  if ! printf 'at: %s\nreason: %s\n' "$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$reason" > "$tmp"; then
+    rm -f -- "$tmp"
+    return 0
+  fi
+  for part in "version:${version_file:-}" "stdout:${raw_file:-}" "stderr:${err_file:-}"; do
+    path="${part#*:}"
+    if ! printf '\n--- %s ---\n' "${part%%:*}" >> "$tmp" ||
+      { [[ -n "$path" && -f "$path" ]] && ! node -e '
+const text = require("node:fs").readFileSync(process.argv[1], "utf8")
+  .replace(/\0/g, "")
+  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]");
+process.stdout.write(Buffer.from(text).subarray(0, 65536));
+' "$path" >> "$tmp"; }; then
+      rm -f -- "$tmp"
+      return 0
+    fi
+  done
   mv -T -f -- "$tmp" "$AGY_FAILURE_PATH" || rm -f -- "$tmp"
 }
 
@@ -120,7 +126,7 @@ cleanup() {
 trap cleanup EXIT
 
 version_exit=0
-AGY_TIMEOUT_SAME_GROUP="$AGY_RECOVERY_PROBE" agy_run_with_timeout "$AGY_VERSION_TIMEOUT_SEC" "$AGY_KILL_AFTER_SEC" "$AGY_BIN" --version > "$version_file" 2>/dev/null || version_exit=$?
+AGY_TIMEOUT_SAME_GROUP="$AGY_RECOVERY_PROBE" agy_run_with_timeout "$AGY_VERSION_TIMEOUT_SEC" "$AGY_KILL_AFTER_SEC" "$AGY_BIN" --version > "$version_file" 2> "$err_file" || version_exit=$?
 if ((version_exit == 124 || version_exit == 137)); then
   trip_stop_flag "transient" "agy-version-timeout"
 fi
