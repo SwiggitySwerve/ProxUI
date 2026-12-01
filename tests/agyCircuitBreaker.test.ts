@@ -611,6 +611,13 @@ if [[ "$mode" == "run" ]]; then
   head -c 200000 /dev/zero | tr '\\0' 'a' >&2
   exit 1
 fi
+if [[ "$mode" == "straddle" ]]; then
+  # 2197 x 30-byte lines put this address across byte 65920; masking shrinks the text to fit it.
+  for i in $(seq 1 2197); do echo "longlocalpart0001@example.com"; done >&2
+  echo "private.person@example.com" >&2
+  echo "DIAG-TAIL" >&2
+  exit 1
+fi
 if [[ "$mode" == "flood" ]]; then
   for i in $(seq 1 20000); do printf 'a@b.cc '; done >&2
   exit 1
@@ -659,6 +666,15 @@ exit 1
     expect(h.runUsage(BASE_NOW + 1_500_000).status).toBe(1);
     expect(Date.now() - started).toBeLessThan(5_000);
     expect(readFileSync(h.failurePath, 'utf8')).toContain('aaaa');
+
+    // An address that crosses any input cut is still masked whole, and later lines survive.
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'straddle');
+    expect(h.runUsage(BASE_NOW + 1_650_000).status).toBe(1);
+    const straddled = readFileSync(h.failurePath, 'utf8');
+    expect(straddled).not.toContain('private');
+    expect(straddled).not.toContain('@');
+    expect(straddled).toContain('DIAG-TAIL');
 
     // The 64 KiB cap applies after masking, so masking can't grow a part past it.
     rmSync(h.stopFlag);

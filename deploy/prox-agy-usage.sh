@@ -54,9 +54,10 @@ if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
 fi
 
 # Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip. Each
-# part has NUL bytes dropped and email addresses masked, then is capped at 64 KiB; the input is cut
-# to the cap plus room for one address first, and bounded quantifiers keep masking linear. A report
-# that cannot be written in full is discarded so the previous one stays intact.
+# part has NUL bytes dropped and every email address masked over the whole text, then is capped at
+# 64 KiB, so a cut can only shorten a mask, never expose part of an address. Bounded quantifiers
+# keep masking linear. A report that cannot be written in full is discarded so the previous one
+# stays intact.
 save_last_failure() {
   local reason="$1"
   local dir tmp part path
@@ -72,7 +73,6 @@ save_last_failure() {
       { [[ -n "$path" && -f "$path" ]] && ! node -e '
 const text = require("node:fs").readFileSync(process.argv[1], "utf8")
   .replace(/\0/g, "")
-  .slice(0, 65536 + 384)
   .replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/gi, "[email]");
 process.stdout.write(Buffer.from(text).subarray(0, 65536));
 ' "$path" >> "$tmp"; }; then
