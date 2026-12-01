@@ -54,8 +54,9 @@ if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
 fi
 
 # Keep what the tripping run printed, for diagnosis: one 0600 file, overwritten on every trip. Each
-# part has NUL bytes dropped and email addresses masked, then is capped at 64 KiB. A report that
-# cannot be written in full is discarded so the previous one stays intact.
+# part has NUL bytes dropped and email addresses masked, then is capped at 64 KiB; the input is cut
+# to the cap plus room for one address first, and bounded quantifiers keep masking linear. A report
+# that cannot be written in full is discarded so the previous one stays intact.
 save_last_failure() {
   local reason="$1"
   local dir tmp part path
@@ -71,7 +72,8 @@ save_last_failure() {
       { [[ -n "$path" && -f "$path" ]] && ! node -e '
 const text = require("node:fs").readFileSync(process.argv[1], "utf8")
   .replace(/\0/g, "")
-  .replace(/[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/gi, "[email]");
+  .slice(0, 65536 + 384)
+  .replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/gi, "[email]");
 process.stdout.write(Buffer.from(text).subarray(0, 65536));
 ' "$path" >> "$tmp"; }; then
       rm -f -- "$tmp"
@@ -95,10 +97,10 @@ trip_stop_flag() {
   # Always persist the stop flag first, then record the event, then release `.agy.lock` BEFORE
   # invoking any external event hook so a slow hook never blocks `prox-agy-recover.path`.
   agy_write_stop_flag "$AGY_STOP_FLAG" "$final_category" "$reason" "$version" "$attempts"
-  save_last_failure "$final_category: $reason" || true
   if [[ "$AGY_RECOVERY_PROBE" != "1" ]]; then
     event_line=$(agy_record_event "$AGY_EVENTS_PATH" "circuit_breaker_tripped" "$final_category" "$reason" "$version" || true)
   fi
+  save_last_failure "$final_category: $reason" || true
   release_lock
   if [[ -n "$event_line" ]]; then
     agy_dispatch_hook "$event_line"

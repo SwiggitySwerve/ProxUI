@@ -607,6 +607,10 @@ if [[ "$1" == "--version" ]]; then
   echo "1.5.17"; exit 0
 fi
 echo "usage" >> "__CALL_LOG__"
+if [[ "$mode" == "run" ]]; then
+  head -c 200000 /dev/zero | tr '\\0' 'a' >&2
+  exit 1
+fi
 if [[ "$mode" == "flood" ]]; then
   for i in $(seq 1 20000); do printf 'a@b.cc '; done >&2
   exit 1
@@ -647,6 +651,14 @@ exit 1
     writeFileSync(modeFile, 'version');
     expect(h.runUsage(BASE_NOW + 1_200_000).status).toBe(1);
     expect(readFileSync(h.failurePath, 'utf8')).toContain('agy: config unreadable');
+
+    // A long run with no address masks in linear time (no regex backtracking blow-up).
+    rmSync(h.stopFlag);
+    writeFileSync(modeFile, 'run');
+    const started = Date.now();
+    expect(h.runUsage(BASE_NOW + 1_500_000).status).toBe(1);
+    expect(Date.now() - started).toBeLessThan(5_000);
+    expect(readFileSync(h.failurePath, 'utf8')).toContain('aaaa');
 
     // The 64 KiB cap applies after masking, so masking can't grow a part past it.
     rmSync(h.stopFlag);
