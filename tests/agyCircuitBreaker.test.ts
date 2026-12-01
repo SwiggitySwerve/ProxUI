@@ -624,6 +624,7 @@ if [[ "$mode" == "flood" ]]; then
 fi
 if [[ "$mode" == "drift" ]]; then
   echo "note: signed in as someone@example.com" >&2
+  echo "owner: jane.o'neill+ops@example.com, other: a!b#c/d=e?f^g{h}i|j~k@example.com" >&2
   cat <<'JSON'
 ${JSON.stringify(missing5h)}
 JSON
@@ -641,6 +642,9 @@ exit 1
     expect(saved).toContain('"gemini-weekly"');
     expect(saved).toContain('signed in as [email]');
     expect(saved).not.toContain('someone@example.com');
+    // Every RFC 5322 local-part character is masked, not just the common ones.
+    expect(saved).toContain('owner: [email], other: [email]');
+    expect(saved).not.toContain('jane');
     // Raw output stays out of the flag and the events the server reads.
     expect(readFileSync(h.stopFlag, 'utf8')).not.toContain('gemini-weekly');
     expect(readFileSync(h.eventsPath, 'utf8')).not.toContain('signed in');

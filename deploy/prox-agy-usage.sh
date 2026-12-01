@@ -73,7 +73,8 @@ save_last_failure() {
       { [[ -n "$path" && -f "$path" ]] && ! node -e '
 const text = require("node:fs").readFileSync(process.argv[1], "utf8")
   .replace(/\0/g, "")
-  .replace(/[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/gi, "[email]");
+  // Local part: every RFC 5322 atext character plus dots (\x27 is an apostrophe).
+  .replace(/[A-Z0-9!#$%&\x27*+\/=?^_`{|}~.-]{1,64}@[A-Z0-9.-]{1,255}\.[A-Z]{2,63}/gi, "[email]");
 process.stdout.write(Buffer.from(text).subarray(0, 65536));
 ' "$path" >> "$tmp"; }; then
       rm -f -- "$tmp"
