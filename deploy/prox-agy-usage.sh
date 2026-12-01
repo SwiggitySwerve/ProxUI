@@ -11,7 +11,9 @@ SCRIPT_DIR=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 source "${AGY_LIB_PATH:-$SCRIPT_DIR/prox-agy-lib.sh}"
 
 AGY_BIN="${AGY_BIN:-$HOME/.local/bin/agy}"
-AGY_EXPECTED_VERSION="${AGY_EXPECTED_VERSION:-1.5.17}"
+# Last reviewed version. `agy` updates itself, so a different version is recorded as an event
+# rather than tripping the breaker; the output checks below are what gate each snapshot.
+AGY_EXPECTED_VERSION="${AGY_EXPECTED_VERSION:-1.5.20}"
 AGY_DATA_DIR="${AGY_DATA_DIR:-$HOME/.local/share/prox-history}"
 AGY_SNAPSHOT_PATH="${AGY_SNAPSHOT_PATH:-$AGY_DATA_DIR/agy-usage.json}"
 AGY_STOP_FLAG="${AGY_STOP_FLAG:-$AGY_DATA_DIR/agy-usage.stopped}"
@@ -45,7 +47,7 @@ release_lock() {
 }
 
 if [[ "$AGY_RECOVERY_PROBE" != "1" && -e "$AGY_STOP_FLAG" ]]; then
-  echo "prox-agy-usage paused by circuit breaker ($AGY_STOP_FLAG); awaiting recovery check or manual clear." >&2
+  echo "prox-agy-usage paused by circuit breaker ($AGY_STOP_FLAG); next recovery probe runs once an hour has passed." >&2
   exit 0
 fi
 
@@ -98,8 +100,12 @@ if ((version_exit == 124 || version_exit == 137)); then
   trip_stop_flag "transient" "agy-version-timeout"
 fi
 actual_version=$(head -n 1 "$version_file" | tr -d '[:space:]')
+if [[ -z "$actual_version" ]]; then
+  trip_stop_flag "hard_stop" "unreadable-agy-version"
+fi
 if [[ "$actual_version" != "$AGY_EXPECTED_VERSION" ]]; then
-  trip_stop_flag "version_changed" "unexpected-agy-version:${actual_version:-unknown}:expected:${AGY_EXPECTED_VERSION}" "$actual_version"
+  # Deduplicated per version, so a self-update is logged once. No hook: this is not a breaker transition.
+  agy_record_event "$AGY_EVENTS_PATH" "agy_version_changed" "recovery" "agy-version:${actual_version}:previous:${AGY_EXPECTED_VERSION}" "$actual_version" "$actual_version" >/dev/null
 fi
 
 cd "$AGY_WORKDIR"

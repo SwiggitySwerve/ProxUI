@@ -23,6 +23,7 @@ const IN_USE_FIXTURE = JSON.parse(
 const USAGE_SCRIPT = resolve(import.meta.dir, '../deploy/prox-agy-usage.sh');
 const RECOVER_SCRIPT = resolve(import.meta.dir, '../deploy/prox-agy-recover.sh');
 const BASE_NOW = Date.parse('2026-11-26T03:00:00Z');
+const HOUR_MS = 3600 * 1000;
 const cleanups: (() => void)[] = [];
 
 afterEach(() => {
@@ -96,8 +97,6 @@ cat >> "${hookLog}"
     AGY_EVENTS_PATH: eventsPath,
     AGY_EVENT_HOOK: fakeHook,
     AGY_USAGE_SCRIPT: USAGE_SCRIPT,
-    AGY_RECOVERY_COOLDOWN_SEC: '1800',
-    AGY_MAX_AUTO_RECOVERIES: '1',
     SYSTEMCTL_BIN: fakeSystemctl,
   };
 
@@ -138,8 +137,8 @@ cat >> "${hookLog}"
   };
 }
 
-describe('prox-agy circuit breaker events, bounded recovery, and timer watchdog', () => {
-  test('transient trip emits event, defers during cooldown, then probes once after cooldown and restarts timer on recovery', () => {
+describe('prox-agy circuit breaker events, hourly recovery, and timer watchdog', () => {
+  test('transient trip emits event, defers for an hour, then probes and restarts timer on recovery', () => {
     const fixtureJson = JSON.stringify(IN_USE_FIXTURE);
     const modeFile = join(tempDir('prox-agy-mode-'), 'mode');
     writeFileSync(modeFile, 'fail');
@@ -171,7 +170,7 @@ JSON
     expect(h.readEvents().map((e) => e.event)).toEqual(['circuit_breaker_tripped']);
     expect(readFileSync(h.hookLog, 'utf8')).toContain('"circuit_breaker_tripped"');
 
-    // 2. Immediate recovery check (before 30m cooldown) defers without probing agy.
+    // 2. Immediate recovery check (inside the hour) defers without probing agy.
     const early = h.runRecover(BASE_NOW + 60_000);
     expect(early.status).toBe(0);
     expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(1);
@@ -184,9 +183,13 @@ JSON
     expect(h.runRecover(BASE_NOW + 120_000).status).toBe(0);
     expect(h.readEvents()).toHaveLength(2);
 
-    // 4. After 30m cooldown with agy healthy again, recovery probe succeeds, clears flag, and restarts timer.
+    // 4. Half an hour in, still deferred.
+    expect(h.runRecover(BASE_NOW + HOUR_MS / 2).status).toBe(0);
+    expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(1);
+
+    // 5. After an hour with agy healthy again, recovery probe succeeds, clears flag, and restarts timer.
     writeFileSync(modeFile, 'ok');
-    const recovered = h.runRecover(BASE_NOW + 1800 * 1000);
+    const recovered = h.runRecover(BASE_NOW + HOUR_MS);
     expect(recovered.status).toBe(0);
     expect(existsSync(h.stopFlag)).toBe(false);
     expect(existsSync(h.snapshotPath)).toBe(true);
@@ -200,35 +203,54 @@ JSON
     ]);
   });
 
-  test('failed recovery probe escalates to hard_stop and never probes a second time', () => {
+  test('failed recovery probe keeps the breaker open and retries every hour until agy recovers', () => {
+    const fixtureJson = JSON.stringify(IN_USE_FIXTURE);
+    const modeFile = join(tempDir('prox-agy-retry-'), 'mode');
+    writeFileSync(modeFile, 'fail');
     const h = setupHarness({
       agyBehavior: `#!/usr/bin/env bash
 if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
 echo "usage" >> "__CALL_LOG__"
-echo "connection reset" >&2
-exit 1
+if [[ "$(cat "${modeFile}")" == "fail" ]]; then
+  echo "connection reset" >&2
+  exit 1
+fi
+cat <<'JSON'
+${fixtureJson}
+JSON
 `,
     });
+    const calls = () => readFileSync(h.agyCallLog, 'utf8').trim().split('\n').length;
 
     expect(h.runUsage(BASE_NOW).status).toBe(1);
-    // Cooldown elapses: single probe runs and fails -> escalates to hard_stop (attempts: 1).
-    expect(h.runRecover(BASE_NOW + 1800 * 1000).status).toBe(0);
-    const escalated = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
-    expect(escalated).toMatchObject({ category: 'hard_stop', attempts: 1 });
-    expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
+    // An hour later the probe runs, fails, and restarts the hour from the probe time.
+    expect(h.runRecover(BASE_NOW + HOUR_MS).status).toBe(0);
+    expect(calls()).toBe(2);
+    const failed = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
+    expect(failed).toMatchObject({ attempts: 1, trippedAtMs: BASE_NOW + HOUR_MS });
 
-    // Later recovery runs MUST NOT call agy again.
-    expect(h.runRecover(BASE_NOW + 7200 * 1000).status).toBe(0);
-    expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
+    // Half an hour after the failed probe: no call.
+    expect(h.runRecover(BASE_NOW + HOUR_MS + HOUR_MS / 2).status).toBe(0);
+    expect(calls()).toBe(2);
+
+    // A full hour after the failed probe, agy is healthy again: probe passes and capture resumes.
+    writeFileSync(modeFile, 'ok');
+    expect(h.runRecover(BASE_NOW + 2 * HOUR_MS).status).toBe(0);
+    expect(calls()).toBe(3);
+    expect(existsSync(h.stopFlag)).toBe(false);
+    expect(existsSync(h.snapshotPath)).toBe(true);
     expect(h.readEvents().map((e) => e.event)).toEqual([
       'circuit_breaker_tripped',
       'recovery_check_started',
-      'recovery_check_escalated',
+      'recovery_check_failed',
       'recovery_check_deferred',
+      'recovery_check_started',
+      'recovery_check_passed',
+      'timer_restarted',
     ]);
   });
 
-  test('403 / 401 / CLI flag / unknown failures classify as hard_stop and recovery never auto-probes', () => {
+  test('403 / 401 / CLI flag / unknown failures classify as hard_stop and recovery probes once an hour', () => {
     for (const errText of [
       'HTTP 403 TOS_VIOLATION',
       'HTTP 401: UNAUTHENTICATED',
@@ -248,17 +270,23 @@ exit 1
       expect(h.runUsage(BASE_NOW).status).toBe(1);
       const flag = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
       expect(flag.category).toBe('hard_stop');
-      expect(h.runRecover(BASE_NOW + 7200 * 1000).status).toBe(0);
-      // Still only the initial failing call — zero auto-probes.
+      // Inside the hour: no probe.
+      expect(h.runRecover(BASE_NOW + HOUR_MS / 2).status).toBe(0);
       expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(1);
+      // After the hour: exactly one probe, which fails and keeps the breaker open.
+      expect(h.runRecover(BASE_NOW + HOUR_MS).status).toBe(0);
+      expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
+      expect(existsSync(h.stopFlag)).toBe(true);
       expect(h.readEvents().map((e) => e.event)).toEqual([
         'circuit_breaker_tripped',
         'recovery_check_deferred',
+        'recovery_check_started',
+        'recovery_check_failed',
       ]);
     }
   });
 
-  test('failed snapshot write during recovery probe preserves reason, consumes attempt, and never double-probes', () => {
+  test('failed snapshot write during recovery probe preserves reason and waits another hour', () => {
     const fixtureJson = JSON.stringify(IN_USE_FIXTURE);
     const modeFile = join(tempDir('prox-agy-snapfail-'), 'mode');
     writeFileSync(modeFile, 'fail');
@@ -282,7 +310,7 @@ JSON
     mkdirSync(h.snapshotPath, { recursive: true });
     writeFileSync(join(h.snapshotPath, 'blocker'), 'x');
 
-    expect(h.runRecover(BASE_NOW + 1800 * 1000).status).toBe(0);
+    expect(h.runRecover(BASE_NOW + HOUR_MS).status).toBe(0);
     const flag = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
     expect(flag).toMatchObject({
       category: 'hard_stop',
@@ -291,16 +319,16 @@ JSON
     });
     expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
     expect(h.readEvents().at(-1)).toMatchObject({
-      event: 'recovery_check_escalated',
+      event: 'recovery_check_failed',
       reason: 'snapshot-write-failed',
     });
 
-    // Second recovery run must NOT call /usage again.
-    expect(h.runRecover(BASE_NOW + 7200 * 1000).status).toBe(0);
+    // A recovery run inside the next hour must NOT call /usage again.
+    expect(h.runRecover(BASE_NOW + HOUR_MS + HOUR_MS / 2).status).toBe(0);
     expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 
-  test('outer probe timeout kills hung /usage child process tree before recovery returns and consumes attempt', () => {
+  test('outer probe timeout kills hung /usage child process tree before recovery returns', () => {
     const modeFile = join(tempDir('prox-agy-hang-'), 'mode');
     const pidFile = join(tempDir('prox-agy-pid-'), 'cli.pid');
     writeFileSync(modeFile, 'fail');
@@ -321,7 +349,7 @@ exit 1
     expect(h.runUsage(BASE_NOW).status).toBe(1);
     writeFileSync(modeFile, 'hang');
     const started = Date.now();
-    const res = h.runRecover(BASE_NOW + 1800 * 1000, {
+    const res = h.runRecover(BASE_NOW + HOUR_MS, {
       AGY_USAGE_TIMEOUT_SEC: '30',
       AGY_PROBE_TIMEOUT_SEC: '0.5',
     });
@@ -338,8 +366,8 @@ exit 1
     expect(alive).toBe(false);
     const flag = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
     expect(flag).toMatchObject({ category: 'hard_stop', attempts: 1 });
-    // Subsequent recovery does not probe again.
-    expect(h.runRecover(BASE_NOW + 7200 * 1000).status).toBe(0);
+    // A recovery run inside the next hour does not probe again.
+    expect(h.runRecover(BASE_NOW + HOUR_MS + HOUR_MS / 2).status).toBe(0);
     expect(readFileSync(h.agyCallLog, 'utf8').trim().split('\n')).toHaveLength(2);
   });
 
@@ -454,35 +482,32 @@ sleep 6
     usageChild.kill('SIGKILL');
   });
 
-  test('CLI version change during cooldown preserves new version in stop flag and escalation event', () => {
-    const versionFile = join(tempDir('prox-agy-verchange-'), 'ver');
-    writeFileSync(versionFile, '1.5.17');
+  test('agy self-update to a new version records one event and keeps capturing', () => {
+    const fixtureJson = JSON.stringify(IN_USE_FIXTURE);
     const h = setupHarness({
       agyBehavior: `#!/usr/bin/env bash
-if [[ "$1" == "--version" ]]; then cat "${versionFile}"; echo ""; exit 0; fi
+if [[ "$1" == "--version" ]]; then echo "1.5.18"; exit 0; fi
 echo "usage" >> "__CALL_LOG__"
-echo "connection reset" >&2
-exit 1
+cat <<'JSON'
+${fixtureJson}
+JSON
 `,
     });
 
-    expect(h.runUsage(BASE_NOW).status).toBe(1);
-    writeFileSync(versionFile, '1.5.18');
-    expect(h.runRecover(BASE_NOW + 1800 * 1000).status).toBe(0);
-    const flag = JSON.parse(readFileSync(h.stopFlag, 'utf8')) as Record<string, unknown>;
-    expect(flag).toMatchObject({
-      category: 'hard_stop',
-      reason: 'unexpected-agy-version:1.5.18:expected:1.5.17',
-      agyVersion: '1.5.18',
-      attempts: 1,
-    });
-    expect(h.readEvents().at(-1)).toMatchObject({
-      event: 'recovery_check_escalated',
-      reason: 'unexpected-agy-version:1.5.18:expected:1.5.17',
-      agyVersion: '1.5.18',
-    });
-
-    // If the binary disappears during cooldown, escalation preserves the absent version (not 1.5.17).
+    expect(h.runUsage(BASE_NOW).status).toBe(0);
+    expect(existsSync(h.stopFlag)).toBe(false);
+    const snapshot = JSON.parse(readFileSync(h.snapshotPath, 'utf8')) as Record<string, unknown>;
+    expect(snapshot.agyVersion).toBe('1.5.18');
+    // A second run on the same version does not repeat the event.
+    expect(h.runUsage(BASE_NOW + 600_000).status).toBe(0);
+    expect(h.readEvents()).toEqual([
+      expect.objectContaining({
+        event: 'agy_version_changed',
+        reason: 'agy-version:1.5.18:previous:1.5.17',
+        agyVersion: '1.5.18',
+      }),
+    ]);
+    // If the binary disappears while tripped, the failed probe preserves the absent version (not 1.5.17).
     const h2 = setupHarness({
       agyBehavior: `#!/usr/bin/env bash
 if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
@@ -493,7 +518,7 @@ exit 1
     });
     expect(h2.runUsage(BASE_NOW).status).toBe(1);
     rmSync(h2.fakeAgy);
-    expect(h2.runRecover(BASE_NOW + 1800 * 1000).status).toBe(0);
+    expect(h2.runRecover(BASE_NOW + HOUR_MS).status).toBe(0);
     const missingFlag = JSON.parse(readFileSync(h2.stopFlag, 'utf8')) as Record<string, unknown>;
     expect(missingFlag).toMatchObject({
       category: 'hard_stop',
@@ -503,7 +528,7 @@ exit 1
     expect(missingFlag.agyVersion).toBeUndefined();
     const lastEvt = h2.readEvents().at(-1);
     expect(lastEvt).toMatchObject({
-      event: 'recovery_check_escalated',
+      event: 'recovery_check_failed',
       reason: 'missing-agy-binary',
     });
     expect(lastEvt?.agyVersion).toBeUndefined();
