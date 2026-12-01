@@ -99,11 +99,13 @@ AGY_TIMEOUT_SAME_GROUP="$AGY_RECOVERY_PROBE" agy_run_with_timeout "$AGY_VERSION_
 if ((version_exit == 124 || version_exit == 137)); then
   trip_stop_flag "transient" "agy-version-timeout"
 fi
-actual_version=$(head -n 1 "$version_file" | tr -d '[:space:]')
-# Only a clean exit with a dotted version number counts; anything else never reaches /usage or the logs.
-if ((version_exit != 0)) || [[ ! "$actual_version" =~ ^[0-9]+(\.[0-9]+)+$ ]]; then
+actual_version=$(head -n 1 "$version_file")
+# Only a clean exit with a dotted version number (surrounding whitespace allowed) counts; anything
+# else never reaches /usage or the logs.
+if ((version_exit != 0)) || [[ ! "$actual_version" =~ ^[[:space:]]*([0-9]+(\.[0-9]+)+)[[:space:]]*$ ]]; then
   trip_stop_flag "hard_stop" "unreadable-agy-version"
 fi
+actual_version="${BASH_REMATCH[1]}"
 if [[ "$actual_version" != "$AGY_EXPECTED_VERSION" ]]; then
   # Deduplicated per version against the retained event log (last 200 events). No hook: this is
   # not a breaker transition.

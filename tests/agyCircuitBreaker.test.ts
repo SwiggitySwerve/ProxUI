@@ -538,6 +538,7 @@ exit 1
     for (const versionCmd of [
       'echo "contact user@example.com"; exit 2',
       'echo "not a version"; exit 0',
+      'echo "1 . 5 . 21"; exit 0',
     ]) {
       const h = setupHarness({
         agyBehavior: `#!/usr/bin/env bash
