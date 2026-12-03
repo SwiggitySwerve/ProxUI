@@ -6,10 +6,6 @@ import {
   chartFrame as defaultChartFrame,
   chartGeometry,
   chartSamples,
-  dayLabelSlots,
-  dayTicks,
-  hourTicks,
-  midnights,
   inRange,
   metricField,
   viewRange,
@@ -41,7 +37,8 @@ import {
 import { CombinedProviderBars } from './CombinedProviderBars';
 import { poolKey } from './poolOrder';
 import { PoolTracePaths } from './PoolTracePaths';
-import { formatPoolDate, formatPoolNumber, formatPoolTick } from './presentation';
+import { ChartXAxis } from './ChartXAxis';
+import { formatPoolDate, formatPoolNumber } from './presentation';
 import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
 import { useChartScrub } from './useChartScrub';
 import styles from './QuotaPoolPage.module.scss';
@@ -628,42 +625,16 @@ export function CombinedLanesChart({
         )}
 
         {/* Shared vertical date/hour gridlines. */}
-        {midnights(fromMs, toMs).map((at) => (
-          <line
-            key={`day-${at}`}
-            className={styles.dayLine}
-            x1={x(at)}
-            x2={x(at)}
-            y1={frame.top}
-            y2={frame.bottom}
-          />
-        ))}
-        {(hourly
-          ? hourTicks(fromMs, toMs, tickCount)
-          : dayTicks(fromMs, toMs, dayLabelSlots(frame.right - frame.left))
-        ).map((at) => {
-          const edge = 24; // about half a date label, so neighbouring days never collide
-          return (
-            <g key={at} className={styles.grid}>
-              {new Date(at).getHours() !== 0 && (
-                <line x1={x(at)} x2={x(at)} y1={frame.top} y2={frame.bottom} />
-              )}
-              <text
-                x={x(at)}
-                y={frame.axisY}
-                textAnchor={
-                  x(at) - frame.left < edge
-                    ? 'start'
-                    : frame.right - x(at) < edge
-                      ? 'end'
-                      : 'middle'
-                }
-              >
-                {formatPoolTick(at, i18n.language, hourly)}
-              </text>
-            </g>
-          );
-        })}
+        <ChartXAxis
+          fromMs={fromMs}
+          toMs={toMs}
+          x={x}
+          frame={frame}
+          labelY={frame.axisY}
+          hourly={hourly}
+          tickCount={tickCount}
+          locale={i18n.language}
+        />
 
         {/* Shared Y-axis gridlines: fixed 0–100% left (+ exact Total pts right), points fallback, or rates. */}
         {yTicks.map((value, index) => {

@@ -9,11 +9,11 @@ import {
   axisTicks,
   chartGeometry,
   chartSamples,
-  dayLabelSlots,
-  dayTicks,
+  fitTickLabels,
   hourTicks,
   inRange,
   midnights,
+  tickAnchor,
   viewRange,
   fitChartFrame,
 } from '../src/features/quotaPool/chartGeometry';
@@ -578,33 +578,77 @@ describe('honest chart geometry', () => {
     process.env.TZ = 'America/Denver';
     try {
       const from = Date.UTC(2026, 9, 24);
-      const ticks = dayTicks(from, from + 14 * 86_400_000, 8);
-      expect(ticks.length).toBe(7);
+      const ticks = midnights(from, from + 14 * 86_400_000);
+      expect(ticks.length).toBe(14);
       for (const at of ticks) {
         const day = new Date(at);
         expect([day.getHours(), day.getMinutes()]).toEqual([0, 0]);
       }
       expect(ticks[0]).toBe(from + 6 * 3_600_000); // Oct 24, 00:00 MDT
-      expect(new Date(ticks[0]).getDate()).toBe(24);
-      expect(ticks[1] - ticks[0]).toBe(2 * 86_400_000);
+      expect(ticks.map((at) => new Date(at).getDate())).toEqual(
+        [24, 25, 26, 27, 28, 29, 30, 31, 1, 2, 3, 4, 5, 6] // across the Nov 1 DST change
+      );
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;
     }
   });
-  test('every local midnight gets a day line, and a wide chart labels every day', () => {
+  test('a skipped midnight moves only its own day line', () => {
     const zone = process.env.TZ;
-    process.env.TZ = 'America/Denver';
+    process.env.TZ = 'America/Havana'; // clocks jump 00:00 -> 01:00 on 2026-03-08
     try {
-      const from = Date.UTC(2026, 9, 24, 14);
-      const to = from + 15 * 86_400_000;
-      const lines = midnights(from, to);
-      expect(lines.length).toBe(15);
-      for (const at of lines) expect(new Date(at).getHours()).toBe(0);
-      // 15 days in a 900px plot: one label per day, not one per three.
-      expect(dayTicks(from, to, dayLabelSlots(900))).toEqual(lines);
-      // A phone's plot cannot fit them all, so labels thin out while the lines stay daily.
-      expect(dayTicks(from, to, dayLabelSlots(270)).length).toBeLessThan(lines.length);
+      const from = Date.UTC(2026, 2, 6, 12);
+      const ticks = midnights(from, from + 6 * 86_400_000);
+      expect(ticks.map((at) => new Date(at).getDate())).toEqual([7, 8, 9, 10, 11, 12]);
+      expect(ticks.map((at) => new Date(at).getHours())).toEqual([0, 1, 0, 0, 0, 0]);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+  test('date labels are thinned by their real spacing, never overlapping', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'UTC';
+    try {
+      const day = 86_400_000;
+      const width = 48; // "Nov 22" at 8px a character
+      const labelsFor = (from: number, to: number, left: number, right: number) =>
+        midnights(from, to).map((at) => ({
+          at,
+          px: left + ((at - from) / (to - from)) * (right - left),
+          width,
+        }));
+      const boxStart = (px: number, left: number, right: number) => {
+        const anchor = tickAnchor(px, left, right);
+        return anchor === 'start' ? px : anchor === 'end' ? px - width : px - width / 2;
+      };
+      const noOverlap = (kept: { px: number }[], left: number, right: number) =>
+        kept.every(
+          (label, i) =>
+            i === 0 ||
+            boxStart(label.px, left, right) >=
+              boxStart(kept[i - 1].px, left, right) + width + 8 - 1e-9
+        );
+      // A wide chart shows every day (62px apart).
+      const wide = labelsFor(
+        Date.UTC(2026, 10, 21, 14),
+        Date.UTC(2026, 10, 21, 14) + 15 * day,
+        72,
+        998
+      );
+      expect(fitTickLabels(wide, 72, 998)).toEqual(wide);
+      // 60px apart with the first midnight inside the left edge zone: the edge label is anchored
+      // inward, so one of the pair is dropped instead of overlapping.
+      const start = Date.UTC(2026, 10, 21, 23);
+      const tight = labelsFor(start, start + 15 * day, 52, 892);
+      const keptTight = fitTickLabels(tight, 52, 892);
+      expect(keptTight.length).toBeLessThan(tight.length);
+      expect(noOverlap(keptTight, 52, 892)).toBe(true);
+      // 3.78 days across a phone's 270px plot: four midnights 71px apart all fit.
+      const phoneFrom = Date.UTC(2026, 10, 20, 15);
+      const phone = labelsFor(phoneFrom, phoneFrom + 3.78 * day, 40, 310);
+      expect(phone.length).toBe(4);
+      expect(fitTickLabels(phone, 40, 310).length).toBe(4);
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;

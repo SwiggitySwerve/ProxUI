@@ -35,24 +35,45 @@ export function fitChartFrame(
   };
 }
 
-/** Midnights in the viewer's timezone, `step` days apart, so each date label sits on its own day. */
-export function dayTicks(fromMs: number, toMs: number, maxTicks: number): number[] {
-  const day = new Date(fromMs);
-  day.setHours(0, 0, 0, 0);
-  if (day.getTime() < fromMs) day.setDate(day.getDate() + 1);
-  const days = Math.round((toMs - day.getTime()) / 86_400_000);
-  const step = Math.max(1, Math.ceil(days / Math.max(1, maxTicks - 1)));
+/**
+ * Every midnight in the viewer's timezone inside the range, so each date label sits on its own
+ * day. Each date is resolved on its own: a skipped midnight (a DST gap) moves only that day.
+ */
+export function midnights(fromMs: number, toMs: number): number[] {
+  const first = new Date(fromMs);
   const ticks: number[] = [];
-  for (; day.getTime() <= toMs; day.setDate(day.getDate() + step)) ticks.push(day.getTime());
-  return ticks;
+  for (let day = 0; ; day += 1) {
+    const at = new Date(first.getFullYear(), first.getMonth(), first.getDate() + day).getTime();
+    if (at > toMs) return ticks;
+    if (at >= fromMs) ticks.push(at);
+  }
 }
 
-/** Every local midnight in the range: the day lines, drawn even where a label is thinned out. */
-export const midnights = (fromMs: number, toMs: number) =>
-  dayTicks(fromMs, toMs, Number.POSITIVE_INFINITY);
+/** A label within this many px of the plot edge is anchored inward instead of centred on its tick. */
+const EDGE_PX = 24;
 
-/** Date labels that fit across the plot, one per day: a "Nov 26" label is ~44px wide, plus a gap. */
-export const dayLabelSlots = (plotWidth: number) => Math.max(2, Math.floor(plotWidth / 56));
+export const tickAnchor = (px: number, left: number, right: number) =>
+  px - left < EDGE_PX ? 'start' : right - px < EDGE_PX ? 'end' : 'middle';
+
+/**
+ * The labels, left to right, whose boxes (as anchored on screen) clear the one kept before them,
+ * so thinning follows the real spacing: every day when they fit, every few days when they do not.
+ */
+export function fitTickLabels<T extends { px: number; width: number }>(
+  labels: T[],
+  left: number,
+  right: number,
+  gap = 8
+): T[] {
+  let end = -Infinity;
+  return labels.filter(({ px, width }) => {
+    const anchor = tickAnchor(px, left, right);
+    const start = anchor === 'start' ? px : anchor === 'end' ? px - width : px - width / 2;
+    if (start < end + gap) return false;
+    end = start + width;
+    return true;
+  });
+}
 
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
