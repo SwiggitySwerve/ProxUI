@@ -666,6 +666,11 @@ $pool-error: #ff5252;
     font-size: var(--caption-size);
   }
 }
+// Each day's boundary: clearly stronger than the hairline grid, still quieter than data and Snapshot.
+.dayLine {
+  stroke: color-mix(in srgb, var(--text-quaternary) 60%, transparent);
+  stroke-width: 1.25;
+}
 .nowLine {
   stroke: var(--text-quaternary);
   stroke-width: 1;

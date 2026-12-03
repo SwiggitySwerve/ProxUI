@@ -35,16 +35,46 @@ export function fitChartFrame(
   };
 }
 
-/** Midnights in the viewer's timezone, `step` days apart, so each date label sits on its own day. */
-export function dayTicks(fromMs: number, toMs: number, maxTicks: number): number[] {
-  const day = new Date(fromMs);
-  day.setHours(0, 0, 0, 0);
-  if (day.getTime() < fromMs) day.setDate(day.getDate() + 1);
-  const days = Math.round((toMs - day.getTime()) / 86_400_000);
-  const step = Math.max(1, Math.ceil(days / Math.max(1, maxTicks - 1)));
+/**
+ * Every midnight in the viewer's timezone inside the range, so each date label sits on its own
+ * day. Each date is resolved on its own: a skipped midnight (a DST gap) moves only that day.
+ */
+export function midnights(fromMs: number, toMs: number): number[] {
+  const first = new Date(fromMs);
   const ticks: number[] = [];
-  for (; day.getTime() <= toMs; day.setDate(day.getDate() + step)) ticks.push(day.getTime());
-  return ticks;
+  for (let day = 0; ; day += 1) {
+    const at = new Date(first.getFullYear(), first.getMonth(), first.getDate() + day).getTime();
+    if (!(at <= toMs)) return ticks; // also ends the loop for an invalid (NaN) bound
+    if (at >= fromMs) ticks.push(at);
+  }
+}
+
+/** A label within this many px of the plot edge is anchored inward instead of centred on its tick. */
+const EDGE_PX = 24;
+
+export const tickAnchor = (px: number, left: number, right: number) =>
+  px - left < EDGE_PX ? 'start' : right - px < EDGE_PX ? 'end' : 'middle';
+
+/**
+ * The labels, taken in the order given (most important first), whose boxes (as anchored on screen)
+ * clear every label kept before them, so thinning follows the real spacing: every day when they
+ * fit, every few days when they do not.
+ */
+export function fitTickLabels<T extends { px: number; width: number }>(
+  labels: T[],
+  left: number,
+  right: number,
+  gap = 6
+): T[] {
+  const boxes: [number, number][] = [];
+  return labels.filter(({ px, width }) => {
+    const anchor = tickAnchor(px, left, right);
+    const start = anchor === 'start' ? px : anchor === 'end' ? px - width : px - width / 2;
+    const end = start + width;
+    if (boxes.some(([from, to]) => start < to + gap && end + gap > from)) return false;
+    boxes.push([start, end]);
+    return true;
+  });
 }
 
 const HOUR_MS = 3_600_000;

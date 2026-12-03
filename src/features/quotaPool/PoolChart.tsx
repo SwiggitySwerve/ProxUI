@@ -7,14 +7,13 @@ import {
   fitChartFrame,
   chartGeometry,
   chartSamples,
-  dayTicks,
-  hourTicks,
   inRange,
   viewRange,
   metricField,
   type ChartMode,
 } from './chartGeometry';
-import { formatPoolDate, formatPoolNumber, formatPoolTick } from './presentation';
+import { ChartXAxis } from './ChartXAxis';
+import { formatPoolDate, formatPoolNumber } from './presentation';
 import { PoolTracePaths } from './PoolTracePaths';
 import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
 import styles from './QuotaPoolPage.module.scss';
@@ -293,27 +292,16 @@ export function PoolChart({
             </text>
           </g>
         ))}
-        {(hourly ? hourTicks : dayTicks)(fromMs, toMs, tickCount).map((at) => {
-          const edge = 40;
-          return (
-            <g key={at} className={styles.grid}>
-              <line x1={x(at)} x2={x(at)} y1={chartFrame.top} y2={chartFrame.bottom} />
-              <text
-                x={x(at)}
-                y={chartFrame.bottom + 26}
-                textAnchor={
-                  x(at) - chartFrame.left < edge
-                    ? 'start'
-                    : chartFrame.right - x(at) < edge
-                      ? 'end'
-                      : 'middle'
-                }
-              >
-                {formatPoolTick(at, i18n.language, hourly)}
-              </text>
-            </g>
-          );
-        })}
+        <ChartXAxis
+          fromMs={fromMs}
+          toMs={toMs}
+          x={x}
+          frame={chartFrame}
+          labelY={chartFrame.bottom + 26}
+          hourly={hourly}
+          tickCount={tickCount}
+          locale={i18n.language}
+        />
         <g clipPath={`url(#${id}-clip)`}>
           <g {...poolProviderStyle(pool.provider)} data-series={pool.instanceId ?? pool.provider}>
             <PoolTracePaths
