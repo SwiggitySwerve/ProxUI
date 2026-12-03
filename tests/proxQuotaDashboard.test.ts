@@ -37,6 +37,7 @@ import { useAuthStore } from '../src/stores/useAuthStore';
 import { PoolCard } from '../src/features/quotaPool/PoolCard';
 import { CombinedPoolCard } from '../src/features/quotaPool/CombinedPoolCard';
 import { CombinedLanesChart } from '../src/features/quotaPool/CombinedLanesChart';
+import { ChartXAxis } from '../src/features/quotaPool/ChartXAxis';
 import { PoolChart } from '../src/features/quotaPool/PoolChart';
 import { sortAccounts } from '../src/features/quotaPool/model/accountOrder';
 
@@ -649,6 +650,31 @@ describe('honest chart geometry', () => {
       const phone = labelsFor(phoneFrom, phoneFrom + 3.78 * day, 40, 310);
       expect(phone.length).toBe(4);
       expect(fitTickLabels(phone, 40, 310).length).toBe(4);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+  test('a short chart still dates a day whose midnight was skipped', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'Africa/Cairo'; // 00:00 -> 01:00 on 2026-04-24, so that day starts at 1 AM
+    try {
+      const from = Date.UTC(2026, 3, 23, 12);
+      const toMs = from + 48 * 3_600_000;
+      const markup = renderToStaticMarkup(
+        createElement(ChartXAxis, {
+          fromMs: from,
+          toMs,
+          x: (at: number) => 50 + ((at - from) / (toMs - from)) * 800,
+          frame: { left: 50, right: 850, top: 10, bottom: 200 },
+          labelY: 226,
+          hourly: true,
+          tickCount: 8,
+          locale: 'en-US',
+        })
+      );
+      expect(markup).toContain('>Apr 24<');
+      expect(markup).toContain('>Apr 25<');
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;

@@ -33,8 +33,11 @@ export function ChartXAxis({
   locale,
 }: ChartXAxisProps) {
   const days = midnights(fromMs, toMs);
-  const hours = hourly ? hourTicks(fromMs, toMs, tickCount) : [];
-  const isMidnight = (at: number) => new Date(at).getHours() === 0;
+  const dayStarts = new Set(days);
+  // Hours that are not a day's start. A skipped midnight (a DST gap) starts its day at 1 AM.
+  const hours = (hourly ? hourTicks(fromMs, toMs, tickCount) : []).filter(
+    (at) => !dayStarts.has(at)
+  );
   const nodes = useRef(new Map<number, SVGTextElement>());
   const [widths, setWidths] = useState<Record<number, number>>({});
   useLayoutEffect(() => {
@@ -49,10 +52,9 @@ export function ChartXAxis({
     if (changed) setWidths(next);
     // Widths change with the labels shown (range, locale, mode) and the font size (plot width).
   }, [widths, fromMs, toMs, locale, hourly, tickCount, frame.right]);
-  const candidates = (
-    hourly ? [...hours.filter(isMidnight), ...hours.filter((at) => !isMidnight(at))] : days
-  ).map((at) => {
-    const text = formatPoolTick(at, locale, hourly);
+  // Dates first, so an hour label never crowds one out.
+  const candidates = [...days, ...hours].map((at) => {
+    const text = formatPoolTick(at, locale, hourly && !dayStarts.has(at));
     // Until the label is measured, guess; a measured width replaces it before the first paint.
     return { at, text, px: x(at), width: widths[at] ?? text.length * 7 };
   });
@@ -70,11 +72,9 @@ export function ChartXAxis({
         />
       ))}
       <g className={styles.grid}>
-        {hours
-          .filter((at) => !isMidnight(at))
-          .map((at) => (
-            <line key={at} x1={x(at)} x2={x(at)} y1={frame.top} y2={frame.bottom} />
-          ))}
+        {hours.map((at) => (
+          <line key={at} x1={x(at)} x2={x(at)} y1={frame.top} y2={frame.bottom} />
+        ))}
         {candidates.map(({ at, text, px }) => (
           <text
             key={at}
