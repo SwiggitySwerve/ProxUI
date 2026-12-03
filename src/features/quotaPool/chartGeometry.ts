@@ -47,6 +47,13 @@ export function dayTicks(fromMs: number, toMs: number, maxTicks: number): number
   return ticks;
 }
 
+/** Every local midnight in the range: the day lines, drawn even where a label is thinned out. */
+export const midnights = (fromMs: number, toMs: number) =>
+  dayTicks(fromMs, toMs, Number.POSITIVE_INFINITY);
+
+/** Date labels that fit across the plot, one per day: a "Nov 26" label is ~44px wide, plus a gap. */
+export const dayLabelSlots = (plotWidth: number) => Math.max(2, Math.floor(plotWidth / 56));
+
 const HOUR_MS = 3_600_000;
 const DAY_MS = 24 * HOUR_MS;
 

@@ -9,9 +9,11 @@ import {
   axisTicks,
   chartGeometry,
   chartSamples,
+  dayLabelSlots,
   dayTicks,
   hourTicks,
   inRange,
+  midnights,
   viewRange,
   fitChartFrame,
 } from '../src/features/quotaPool/chartGeometry';
@@ -585,6 +587,24 @@ describe('honest chart geometry', () => {
       expect(ticks[0]).toBe(from + 6 * 3_600_000); // Oct 24, 00:00 MDT
       expect(new Date(ticks[0]).getDate()).toBe(24);
       expect(ticks[1] - ticks[0]).toBe(2 * 86_400_000);
+    } finally {
+      if (zone === undefined) delete process.env.TZ;
+      else process.env.TZ = zone;
+    }
+  });
+  test('every local midnight gets a day line, and a wide chart labels every day', () => {
+    const zone = process.env.TZ;
+    process.env.TZ = 'America/Denver';
+    try {
+      const from = Date.UTC(2026, 9, 24, 14);
+      const to = from + 15 * 86_400_000;
+      const lines = midnights(from, to);
+      expect(lines.length).toBe(15);
+      for (const at of lines) expect(new Date(at).getHours()).toBe(0);
+      // 15 days in a 900px plot: one label per day, not one per three.
+      expect(dayTicks(from, to, dayLabelSlots(900))).toEqual(lines);
+      // A phone's plot cannot fit them all, so labels thin out while the lines stay daily.
+      expect(dayTicks(from, to, dayLabelSlots(270)).length).toBeLessThan(lines.length);
     } finally {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;

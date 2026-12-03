@@ -8,8 +8,10 @@ import {
   chartGeometry,
   chartSamples,
   dayTicks,
+  dayLabelSlots,
   hourTicks,
   inRange,
+  midnights,
   viewRange,
   metricField,
   type ChartMode,
@@ -76,6 +78,7 @@ export function PoolChart({
     minimized || pool.recorded.length === 1,
     alignUnitEnd ? Math.max(numberChars, Math.ceil(unit.length * 0.72)) : numberChars
   );
+  const daySlots = dayLabelSlots(baseFrame.right - baseFrame.left);
   const number = (value: number | null) => formatPoolNumber(value, i18n.language);
   const date = (value: number) => formatPoolDate(value, i18n.language);
   const visible = (at: number | null): at is number => at !== null && at >= fromMs && at <= toMs;
@@ -293,27 +296,41 @@ export function PoolChart({
             </text>
           </g>
         ))}
-        {(hourly ? hourTicks : dayTicks)(fromMs, toMs, tickCount).map((at) => {
-          const edge = 40;
-          return (
-            <g key={at} className={styles.grid}>
-              <line x1={x(at)} x2={x(at)} y1={chartFrame.top} y2={chartFrame.bottom} />
-              <text
-                x={x(at)}
-                y={chartFrame.bottom + 26}
-                textAnchor={
-                  x(at) - chartFrame.left < edge
-                    ? 'start'
-                    : chartFrame.right - x(at) < edge
-                      ? 'end'
-                      : 'middle'
-                }
-              >
-                {formatPoolTick(at, i18n.language, hourly)}
-              </text>
-            </g>
-          );
-        })}
+        {midnights(fromMs, toMs).map((at) => (
+          <line
+            key={`day-${at}`}
+            className={styles.dayLine}
+            x1={x(at)}
+            x2={x(at)}
+            y1={chartFrame.top}
+            y2={chartFrame.bottom}
+          />
+        ))}
+        {(hourly ? hourTicks(fromMs, toMs, tickCount) : dayTicks(fromMs, toMs, daySlots)).map(
+          (at) => {
+            const edge = 24; // about half a date label, so neighbouring days never collide
+            return (
+              <g key={at} className={styles.grid}>
+                {new Date(at).getHours() !== 0 && (
+                  <line x1={x(at)} x2={x(at)} y1={chartFrame.top} y2={chartFrame.bottom} />
+                )}
+                <text
+                  x={x(at)}
+                  y={chartFrame.bottom + 26}
+                  textAnchor={
+                    x(at) - chartFrame.left < edge
+                      ? 'start'
+                      : chartFrame.right - x(at) < edge
+                        ? 'end'
+                        : 'middle'
+                  }
+                >
+                  {formatPoolTick(at, i18n.language, hourly)}
+                </text>
+              </g>
+            );
+          }
+        )}
         <g clipPath={`url(#${id}-clip)`}>
           <g {...poolProviderStyle(pool.provider)} data-series={pool.instanceId ?? pool.provider}>
             <PoolTracePaths

@@ -6,8 +6,10 @@ import {
   chartFrame as defaultChartFrame,
   chartGeometry,
   chartSamples,
+  dayLabelSlots,
   dayTicks,
   hourTicks,
+  midnights,
   inRange,
   metricField,
   viewRange,
@@ -626,11 +628,26 @@ export function CombinedLanesChart({
         )}
 
         {/* Shared vertical date/hour gridlines. */}
-        {(hourly ? hourTicks : dayTicks)(fromMs, toMs, tickCount).map((at) => {
-          const edge = 40;
+        {midnights(fromMs, toMs).map((at) => (
+          <line
+            key={`day-${at}`}
+            className={styles.dayLine}
+            x1={x(at)}
+            x2={x(at)}
+            y1={frame.top}
+            y2={frame.bottom}
+          />
+        ))}
+        {(hourly
+          ? hourTicks(fromMs, toMs, tickCount)
+          : dayTicks(fromMs, toMs, dayLabelSlots(frame.right - frame.left))
+        ).map((at) => {
+          const edge = 24; // about half a date label, so neighbouring days never collide
           return (
             <g key={at} className={styles.grid}>
-              <line x1={x(at)} x2={x(at)} y1={frame.top} y2={frame.bottom} />
+              {new Date(at).getHours() !== 0 && (
+                <line x1={x(at)} x2={x(at)} y1={frame.top} y2={frame.bottom} />
+              )}
               <text
                 x={x(at)}
                 y={frame.axisY}
