@@ -498,7 +498,9 @@ test('Combined usage renders normalized 0–100% Total + live capacity cards wit
   await saveEvidence(combined, 'combined-hybrid-3p-1440-rest');
   // The fixture spans Nov 22 to Dec 6 (15 local midnights): each gets a day line, and at 1440px a label.
   await expect(combined.locator('svg line[class*="dayLine"]')).toHaveCount(15);
-  const dateLabels = combined.locator('svg g[class*="grid"] text', { hasText: /^(Nov|Dec) \d+$/ });
+  const dateLabels = combined.locator('svg g[class*="grid"] text:visible', {
+    hasText: /^(Nov|Dec) \d+$/,
+  });
   await expect(dateLabels).toHaveCount(15);
 
   // Clicking pins multiple providers head-to-head on 0–100%; Escape from a focused card clears pins.

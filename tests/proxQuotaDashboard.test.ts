@@ -627,7 +627,7 @@ describe('honest chart geometry', () => {
           (label, i) =>
             i === 0 ||
             boxStart(label.px, left, right) >=
-              boxStart(kept[i - 1].px, left, right) + width + 8 - 1e-9
+              boxStart(kept[i - 1].px, left, right) + width + 6 - 1e-9
         );
       // A wide chart shows every day (62px apart).
       const wide = labelsFor(
@@ -653,6 +653,17 @@ describe('honest chart geometry', () => {
       if (zone === undefined) delete process.env.TZ;
       else process.env.TZ = zone;
     }
+  });
+  test('labels listed first win a clash, and a bad bound ends midnights', () => {
+    const date = { px: 100, width: 48 };
+    const hours = [
+      { px: 60, width: 30 }, // clashes with the date label
+      { px: 160, width: 30 }, // fits beside it
+    ];
+    // Dates are listed first, so the hour label that would crowd one out is the one dropped.
+    expect(fitTickLabels([date, ...hours], 0, 400)).toEqual([date, hours[1]]);
+    expect(midnights(Number.NaN, 1000)).toEqual([]);
+    expect(midnights(0, Number.NaN)).toEqual([]);
   });
   test('phone frame keeps the complete time range inside the available width', () => {
     const frame = fitChartFrame(320);

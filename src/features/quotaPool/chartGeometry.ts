@@ -44,7 +44,7 @@ export function midnights(fromMs: number, toMs: number): number[] {
   const ticks: number[] = [];
   for (let day = 0; ; day += 1) {
     const at = new Date(first.getFullYear(), first.getMonth(), first.getDate() + day).getTime();
-    if (at > toMs) return ticks;
+    if (!(at <= toMs)) return ticks; // also ends the loop for an invalid (NaN) bound
     if (at >= fromMs) ticks.push(at);
   }
 }
@@ -56,21 +56,23 @@ export const tickAnchor = (px: number, left: number, right: number) =>
   px - left < EDGE_PX ? 'start' : right - px < EDGE_PX ? 'end' : 'middle';
 
 /**
- * The labels, left to right, whose boxes (as anchored on screen) clear the one kept before them,
- * so thinning follows the real spacing: every day when they fit, every few days when they do not.
+ * The labels, taken in the order given (most important first), whose boxes (as anchored on screen)
+ * clear every label kept before them, so thinning follows the real spacing: every day when they
+ * fit, every few days when they do not.
  */
 export function fitTickLabels<T extends { px: number; width: number }>(
   labels: T[],
   left: number,
   right: number,
-  gap = 8
+  gap = 6
 ): T[] {
-  let end = -Infinity;
+  const boxes: [number, number][] = [];
   return labels.filter(({ px, width }) => {
     const anchor = tickAnchor(px, left, right);
     const start = anchor === 'start' ? px : anchor === 'end' ? px - width : px - width / 2;
-    if (start < end + gap) return false;
-    end = start + width;
+    const end = start + width;
+    if (boxes.some(([from, to]) => start < to + gap && end + gap > from)) return false;
+    boxes.push([start, end]);
     return true;
   });
 }
