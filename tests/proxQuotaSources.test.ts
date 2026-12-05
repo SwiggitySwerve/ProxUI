@@ -15,6 +15,7 @@ import {
   MANUAL_REFRESH_INTERVAL_MS,
   REFRESH_INTERVAL_MS,
   type StoredAccount,
+  CLAUDE_READ_SPACING_MS,
 } from '../server/quota/types';
 import { until } from './helpers/inventoryHarness';
 import { validateSourceManifest } from '../src/domain/providerSources/manifest';
@@ -967,10 +968,13 @@ describe('additive legacy quota attribution', () => {
     expect(await first).toBe(true);
     expect(await collector.refreshAccount(qualified)).toBe(false);
     expect(await collector.refreshAccount(`other-source:${legacy.id}`)).toBe(false);
+    // A Claude account's reads are spaced further apart than the 20 s floor.
     clock += 20_000;
+    expect(await collector.refreshAccount(qualified)).toBe(false);
+    clock += CLAUDE_READ_SPACING_MS - 20_000;
     expect(await collector.refreshAccount(qualified)).toBe(true);
     // POST /v1/refresh carries the same id from the browser.
-    clock += 20_000;
+    clock += CLAUDE_READ_SPACING_MS;
     const handler = createHandler({
       store,
       collector,
@@ -1189,6 +1193,76 @@ describe('fully used accounts and reset claims', () => {
     f.advance(REFRESH_INTERVAL_MS);
     await f.collector.refresh();
     expect(usageReads(f)).toBe(3);
+  });
+  test('a read queued behind a collection is not sent when that collection got a 429', async () => {
+    const f = fixture(['source-a']);
+    await f.collector.refresh();
+    const account = f.store.listAccounts().find((a) => a.provider === 'claude')!;
+    f.advance(REFRESH_INTERVAL_MS);
+    f.responses.set(usageUrl, { status_code: 429, header: { 'Retry-After': ['300'] }, body: '' });
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    f.delay(async (call) => {
+      if (call.body?.url === usageUrl) await gate;
+    });
+    const full = f.collector.refresh();
+    for (let i = 0; i < 200 && usageReads(f) < 2; i++) await Bun.sleep(2);
+    const forced = f.collector.refreshAccount(account.id, { force: true });
+    release();
+    await full;
+    expect(await forced).toBe(false);
+    expect(usageReads(f)).toBe(2);
+  });
+  test("a collection's read made after a read was asked for is that read", async () => {
+    const f = fixture(['source-a']);
+    await f.collector.refresh();
+    const account = f.store.listAccounts().find((a) => a.provider === 'claude')!;
+    f.advance(REFRESH_INTERVAL_MS);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    // The collection is still reading its inventory when the claim's read is asked for.
+    f.delay(async (call) => {
+      if (!call.body) await gate;
+    });
+    const full = f.collector.refresh();
+    await Bun.sleep(5);
+    const forced = f.collector.refreshAccount(account.id, { force: true });
+    f.advance(1_000);
+    f.delay(async () => {});
+    release();
+    await full;
+    expect(await forced).toBe(true);
+    expect(usageReads(f)).toBe(2);
+  });
+  test('reads of one Claude account are spaced: a collection skips one a claim just read', async () => {
+    const f = fixture(['source-a']);
+    await f.collector.refresh();
+    const account = f.store.listAccounts().find((a) => a.provider === 'claude')!;
+    f.advance(REFRESH_INTERVAL_MS - 30_000);
+    expect(await f.collector.refreshAccount(account.id, { force: true })).toBe(true);
+    expect(usageReads(f)).toBe(2);
+    // A targeted refresh 30 s later is held, and says until when.
+    f.advance(30_000);
+    expect(await f.collector.refreshAccount(account.id)).toBe(false);
+    expect(f.collector.accountRetryAtMs(account.id)).toBe(NOW + REFRESH_INTERVAL_MS + 60_000);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(2);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(3);
+  });
+  test('past the reset its 0% window waited for, an account loses the longer staleness', async () => {
+    const f = fixture(['source-a']);
+    f.responses.set(usageUrl, fullyUsed);
+    await f.collector.refresh();
+    const account = f.store.listAccounts().find((a) => a.provider === 'claude')!;
+    expect(f.collector.exhausted.has(account.id)).toBe(true);
+    // The read at the five-hour reset fails: the account can spend again all the same.
+    f.responses.delete(usageUrl);
+    f.quotaFailures.add('source-a');
+    f.advance(HOUR_MS);
+    await f.collector.refresh();
+    expect(f.collector.exhausted.has(account.id)).toBe(false);
   });
   test('after a restart the first collection reads a fully used account, then it is quiet again', async () => {
     const f = fixture(['source-a']);

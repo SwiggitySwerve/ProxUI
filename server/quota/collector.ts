@@ -68,6 +68,7 @@ import {
 } from '../../src/services/api/claudeResetGrants';
 import {
   EXHAUSTED_POLL_INTERVAL_MS,
+  CLAUDE_READ_SPACING_MS,
   EXHAUSTED_STALE_MS,
   MANUAL_REFRESH_INTERVAL_MS,
   STALE_MS,
@@ -510,6 +511,8 @@ export class QuotaCollector {
    * that time, neither a collection, a targeted refresh nor a reset claim's check.
    */
   private readonly rateLimitedUntil = new Map<string, number>();
+  /** When each Claude account's usage was last requested, by any path (`CLAUDE_READ_SPACING_MS`). */
+  private readonly claudeReadAt = new Map<string, number>();
   private readonly resetCreditAttempts = new Map<string, number>();
   /**
    * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
@@ -675,7 +678,12 @@ export class QuotaCollector {
   }
   /** Accounts read every 30 minutes because their last reading was fully used. */
   get exhausted(): ReadonlySet<string> {
-    return new Set(this.exhaustedPolls.keys());
+    // Past the reset its 0% window was waiting for, the account can spend again: it gets the
+    // usual staleness even while the read at that reset has not succeeded yet.
+    const nowMs = this.now();
+    return new Set(
+      [...this.exhaustedPolls].filter(([, poll]) => poll.resumeAtMs > nowMs).map(([id]) => id)
+    );
   }
   /** In memory only: refilled by the next successful reset reading. */
   get resets(): ReadonlyMap<string, AccountResets> {
@@ -693,8 +701,9 @@ export class QuotaCollector {
     return this.latestCredits;
   }
   /**
-   * When a targeted read of this account may next run, if the 20 s floor is what holds it back;
-   * null when nothing does (never read, floor passed, or not an account the collector knows).
+   * When a targeted read of this account may next run, if the 20 s floor, a Claude account's read
+   * spacing or a 429's Retry-After holds it back; null when nothing does (or not an account the
+   * collector knows).
    */
   accountRetryAtMs(requestedId: string): number | null {
     const account = this.store
@@ -702,10 +711,34 @@ export class QuotaCollector {
       .find((entry) => entry.id === requestedId || entry.sourceAccountId === requestedId);
     // A read in flight is not a floor: its caller gets that read's own result.
     if (!account || this.accountFlights.has(account.id)) return null;
-    const last = this.accountAttempts.get(account.id);
-    const floor = last === undefined ? -Infinity : last + ACCOUNT_REFRESH_FLOOR_MS;
-    const retryAt = Math.max(floor, this.rateLimitedUntil.get(account.id) ?? -Infinity);
+    const retryAt = Math.max(
+      this.floorUntil(account.id),
+      this.rateLimitedUntil.get(account.id) ?? -Infinity
+    );
     return retryAt > this.now() ? retryAt : null;
+  }
+
+  /** The 20 s targeted-read floor, or a Claude account's read spacing if that ends later. */
+  private floorUntil(accountId: string): number {
+    const attempt = this.accountAttempts.get(accountId);
+    return Math.max(
+      attempt === undefined ? -Infinity : attempt + ACCOUNT_REFRESH_FLOOR_MS,
+      this.claudeSpacedUntil(accountId)
+    );
+  }
+
+  /** Until when another usage read of this Claude account would follow its last one too closely. */
+  private claudeSpacedUntil(accountId: string): number {
+    const readAt = this.claudeReadAt.get(accountId);
+    return readAt === undefined ? -Infinity : readAt + CLAUDE_READ_SPACING_MS;
+  }
+
+  /**
+   * Forgets the account's held reset grants: a claim may have spent one, so until a read after it
+   * the claim dialog and the next claim's check must not use them.
+   */
+  dropGrantStatus(accountId: string): void {
+    this.latestGrantStatus.delete(accountId);
   }
 
   /** Until when the provider asked not to read this account (a 429's Retry-After); null if not. */
@@ -722,8 +755,13 @@ export class QuotaCollector {
     const status = this.latestGrantStatus.get(accountId);
     const observedAtMs = this.latestReadingAt.get(accountId);
     if (!status || observedAtMs === undefined) return null;
-    const currentMs = this.exhaustedPolls.has(accountId) ? EXHAUSTED_STALE_MS : STALE_MS;
-    return this.now() - observedAtMs <= currentMs ? { status, observedAtMs } : null;
+    const nowMs = this.now();
+    // A window that reset since changed what the grants allow (e.g. no longer at its limit).
+    const resetSince = this.latestWindows
+      .get(accountId)
+      ?.some(({ resetAtMs }) => resetAtMs != null && resetAtMs > observedAtMs && resetAtMs <= nowMs);
+    const currentMs = this.exhausted.has(accountId) ? EXHAUSTED_STALE_MS : STALE_MS;
+    return !resetSince && nowMs - observedAtMs <= currentMs ? { status, observedAtMs } : null;
   }
   get sources(): QuotaSourceView[] | undefined {
     if (this.revision === undefined) return undefined;
@@ -889,6 +927,7 @@ export class QuotaCollector {
       this.latestResets.delete(id);
       this.latestGrantStatus.delete(id);
       this.rateLimitedUntil.delete(id);
+      this.claudeReadAt.delete(id);
       this.resetCreditAttempts.delete(id);
       this.latestResetCredits.delete(id);
       this.exhaustedPolls.delete(id);
@@ -1055,9 +1094,8 @@ export class QuotaCollector {
       if (exhausted) exhausted.readNext = true;
       return Promise.resolve(false);
     }
-    const last = this.accountAttempts.get(accountId);
-    if (!options.force && last !== undefined && this.now() - last < ACCOUNT_REFRESH_FLOOR_MS)
-      return Promise.resolve(false);
+    if (!options.force && this.floorUntil(accountId) > this.now()) return Promise.resolve(false);
+    const requestedAtMs = this.now();
     const fullCollection = this.inFlight;
     const controller = new AbortController();
     const signal = controller.signal;
@@ -1065,6 +1103,11 @@ export class QuotaCollector {
     const flight = (async () => {
       await fullCollection?.catch(() => {});
       if (signal.aborted) return false;
+      // The collection it waited on may have read the account meanwhile: a 429 there holds this
+      // read too, and a read it started after this one was asked for is this read.
+      if (this.rateLimitedUntilMs(accountId) !== null) return false;
+      if ((this.claudeReadAt.get(accountId) ?? -Infinity) > requestedAtMs)
+        return (this.latestReadingAt.get(accountId) ?? -Infinity) > requestedAtMs;
       const current = this.store.listAccounts().find((account) => account.id === accountId);
       if (!current || current.disabled || current.retired) return false;
       this.accountAttempts.set(accountId, this.now());
@@ -1566,6 +1609,7 @@ export class QuotaCollector {
     let upstream: unknown;
     try {
       const claude = account.provider === 'claude';
+      if (claude) this.claudeReadAt.set(account.id, this.now());
       const response = await this.request(source, 'requests/api-call', key, signal, {
         authIndex,
         method: 'GET',
@@ -1947,6 +1991,8 @@ export class QuotaCollector {
           this.addIssue(entry.source, entry.account.provider, 'quota-unavailable');
           continue;
         }
+        // A targeted or claim read just read it; the next collection reads it again.
+        if (this.claudeSpacedUntil(entry.account.id) > nowMs) continue;
         const exhausted = this.exhaustedPolls.get(entry.account.id);
         if (
           exhausted &&

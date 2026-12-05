@@ -297,9 +297,9 @@ test('a Fable claim recomputes pool points, forecast, resets and every page from
     expect(remaining(store, 'seven-day-fable')).toBe(100);
   }
 
-  // One follow-up read, no sooner than the 20 s floor, in case the provider lags.
+  // One follow-up read, well past the spacing of Claude reads, in case the provider lags.
   expect(followUps).toHaveLength(1);
-  clock += 21_000;
+  clock += FOLLOW_UP_DELAY_MS;
   followUps[0]!();
   await until(() => refreshes.length === 2);
   expect(refreshes[1]).toEqual({ accountId, refreshed: true });

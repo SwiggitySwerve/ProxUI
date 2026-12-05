@@ -852,6 +852,20 @@ describe('accounts read every 30 minutes because they are fully used', () => {
     expect(pool.recorded.length).toBeGreaterThan(2);
     expect(pool.recorded.slice(1).every((point) => point.burnPointsPerHour === 0)).toBe(true);
   });
+  test('neither a disabled account that left nor quiet accounts read apart break that line', () => {
+    const samples: QuotaSample[] = [sample(now - 48 * HOUR_MS, 30, { accountId: 'c' })];
+    // a and b are both fully used and read 20 and 10 minutes apart in turn.
+    for (let at = now - 155 * 60_000; at <= now - 35 * 60_000; at += EXHAUSTED_POLL_INTERVAL_MS) {
+      samples.push(sample(at, 0, { accountId: 'a', resetAtMs: now + 48 * HOUR_MS }));
+      samples.push(sample(at + 20 * 60_000, 0, { accountId: 'b', resetAtMs: now + 48 * HOUR_MS }));
+    }
+    const accounts = [account('a'), account('b'), account('c', { disabled: true })];
+    const pool = view(accounts, samples, new Set(['a', 'b'])).pools[0];
+    // Once each has two readings, every reading is a point with a measured burn: no held points.
+    const recent = pool.recorded.filter((point) => point.atMs >= now - 105 * 60_000);
+    expect(recent).toHaveLength(7);
+    expect(recent.every((point) => point.burnPointsPerHour === 0)).toBe(true);
+  });
   test('an account at 0% the collector does not hold quiet stops adding burn after 15 minutes', () => {
     const samples: QuotaSample[] = [];
     for (let at = now - 140 * 60_000 - 20 * 60_000, left = 60; left >= 0; at += 600_000, left -= 5)

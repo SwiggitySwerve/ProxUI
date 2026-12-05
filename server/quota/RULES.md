@@ -152,8 +152,12 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   It uses the same validated source inventory without recording membership or
   retiring accounts, and serializes with full collection. Each failed poll logs
   status, retry-after seconds and header names. A 429 with a Retry-After holds that account
-  until then: no collection, targeted refresh or claim check reads it, and its issue stays
-  raised. A Claude account with a window at 0% whose reset is still ahead, and no extra usage it
+  until then: no collection, targeted refresh or claim check reads it (a read queued behind the
+  collection that got the 429 included), and its issue stays raised. The hold is in memory: a
+  restart's first collection reads every account. Two usage reads of one Claude account, by any
+  path, are at least 90 s apart (`CLAUDE_READ_SPACING_MS`); only a claim's own read after its
+  send is exempt, and a collection's read made after a queued read was asked for is that read.
+  A Claude account with a window at 0% whose reset is still ahead, and no extra usage it
   can still spend, is read every 30 minutes (`EXHAUSTED_POLL_INTERVAL_MS`) instead of every 5,
   and at the earliest reset of any of its windows; a claimed reset or a restart has the next
   collection read it anyway. Its newest reading stays current for two checks
@@ -235,7 +239,8 @@ while collection is running, without requesting additional collections.
   account purge leaves them. `GET /v1/resets/events` returns them without names or emails unless
   `reveal=true`, like `/v1/pools`.
 - A new Claude claim is checked against the grants the collector holds while the account's
-  reading is current, otherwise after one targeted read through the collector, which records it
+  reading is current and no window has reset since; a sent claim drops them until a read after
+  it. Otherwise the check follows one targeted read through the collector, which records it
   and honors a Retry-After; the server never reads grants on its own beside the collector.
   `GET /v1/resets/grants?accountId=` answers the same `{status, observedAtMs}` for the claim
   dialog and the page's own check. A rate-limited account is refused before anything is sent

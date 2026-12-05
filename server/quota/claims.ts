@@ -111,6 +111,7 @@ export class ResetClaims {
     | 'billing'
     | 'grantStatus'
     | 'rateLimitedUntilMs'
+    | 'dropGrantStatus'
   >;
   private readonly now: () => number;
 
@@ -273,6 +274,8 @@ export class ResetClaims {
       // The claim already went out: report what happened; startup marks a leftover pending as unknown.
       console.error('Reset claim event update failed');
     }
+    // A sent claim may have spent a grant: its held grants are no longer the account's.
+    if (account.provider === 'claude') this.collector.dropGrantStatus(account.id);
     let refreshed: boolean;
     try {
       // The claim changed (or may have changed) the account: read it now, once, past the 20 s floor.

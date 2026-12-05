@@ -6,7 +6,11 @@ import { createHandler } from '../server/app';
 import { ResetClaims } from '../server/quota/claims';
 import { QuotaCollector, retryAfterMs } from '../server/quota/collector';
 import { QuotaStore } from '../server/quota/store';
-import { MANUAL_REFRESH_INTERVAL_MS, STALE_MS } from '../server/quota/types';
+import {
+  CLAUDE_READ_SPACING_MS,
+  MANUAL_REFRESH_INTERVAL_MS,
+  STALE_MS,
+} from '../server/quota/types';
 import type { DeploymentSource } from '../src/domain/providerSources/types';
 import {
   CODEX_RATE_LIMIT_RESET_CREDITS_CONSUME_URL,
@@ -41,7 +45,7 @@ function fixture() {
     managementKeyFile: keyFile,
   };
   const hub = {
-    claude: { weekly: 60, five: 30, fable: 80, left: 1, atLimit: true },
+    claude: { weekly: 60, five: 30, fable: 80, left: 1, atLimit: true, fiveResetMs: 3_600_000 },
     codexUsed: 90,
     codexCredits: 1,
     claimMode: 'reset' as 'reset' | 'transport-error' | 'cooldown',
@@ -59,7 +63,7 @@ function fixture() {
   const reset = (ms: number) => new Date(NOW + ms).toISOString();
   const claudeUsage = () => ({
     seven_day: { utilization: hub.claude.weekly, resets_at: reset(86_400_000) },
-    five_hour: { utilization: hub.claude.five, resets_at: reset(3_600_000) },
+    five_hour: { utilization: hub.claude.five, resets_at: reset(hub.claude.fiveResetMs) },
     limits: [
       {
         kind: 'weekly_scoped',
@@ -514,6 +518,37 @@ describe('server-owned reset claims', () => {
     expect(f.posts(CLAIM)).toHaveLength(1);
   });
 
+  test("a claim's spent grants are not offered again when the read after it fails", async () => {
+    const f = fixture();
+    await f.collect();
+    const account = f.account('claude');
+    f.hub.usageRetryAfter = '600';
+    const first = await (await f.claim(claudeBody(account.id))).json();
+    expect(first).toMatchObject({ outcome: 'reset', refreshed: false });
+    const grants = await f.send(`/v1/resets/grants?accountId=${encodeURIComponent(account.id)}`);
+    expect(grants.status).toBe(502);
+    expect(await grants.json()).toMatchObject({ reason: 'rate_limited' });
+    expect((await f.claim(claudeBody(account.id, 'request-2'))).status).toBe(502);
+    expect(f.posts(CLAIM)).toHaveLength(1);
+  });
+
+  test('held grants from before a window reset are read again before a claim', async () => {
+    const f = fixture();
+    f.hub.claude.fiveResetMs = 5 * 60_000;
+    await f.collect();
+    const account = f.account('claude');
+    // The five-hour window reset 6 minutes later, well inside the reading's 15 minutes: the
+    // account is no longer at its limit.
+    f.advance(6 * 60_000);
+    f.hub.claude.five = 0;
+    f.hub.claude.atLimit = false;
+    const response = await f.claim(claudeBody(account.id));
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ reason: 'blocked_not_limited' });
+    expect(f.posts(USAGE)).toHaveLength(1);
+    expect(f.posts(CLAIM)).toHaveLength(0);
+  });
+
   test('one claim per account at a time', async () => {
     const f = fixture();
     await f.collect();
@@ -643,6 +678,7 @@ describe('server-owned reset claims', () => {
     const f = fixture();
     await f.collect();
     const account = f.account('claude');
+    f.advance(CLAUDE_READ_SPACING_MS);
     let release: () => void = () => {};
     f.hub.usageGate = new Promise<void>((resolve) => {
       release = resolve;

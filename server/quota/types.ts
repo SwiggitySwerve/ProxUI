@@ -97,6 +97,8 @@ export const MIN_RATE_SPAN_MS = 10 * 60_000;
 export const REFRESH_INTERVAL_MS = 5 * 60_000;
 // Anthropic's usage endpoint answers bursts with 429; polls under 90 s apart failed 25% of the time.
 export const MANUAL_REFRESH_INTERVAL_MS = 4 * 60_000;
+/** Two usage reads of one Claude account, by any path, are at least this far apart. */
+export const CLAUDE_READ_SPACING_MS = 90_000;
 /**
  * A fully used account (`exhaustedReadAtMs`) is read this often instead: only a window reset or a
  * claimed reset can raise it, and every needless read counts against the usage endpoint.

@@ -358,7 +358,7 @@ function recordedHistory(
   options: DashboardOptions,
   fromMs: number,
   toMs: number,
-  { recorded, rates, histories }: ReturnType<typeof accountHistories>,
+  { recorded, rates, histories, staleMs }: ReturnType<typeof accountHistories>,
   sharedTimes?: readonly number[]
 ): PoolPoint[] {
   const { nowMs } = options;
@@ -408,16 +408,21 @@ function recordedHistory(
     );
     times.push(...new Set([fromMs, ...resets.sort((a, b) => a - b), end]));
   }
-  // A gap over which every account that had reported kept its balance is no outage: fully used
-  // accounts are read every 30 minutes.
+  // A gap is no outage when every member that had reported kept its balance across it, or its
+  // newest reading was still current at its end: fully used accounts are read every 30 minutes.
+  // A disabled account past its last reading has left the pool.
   const outage = (from: number, to: number) =>
     to - from > STALE_MS &&
     (to - from > EXHAUSTED_STALE_MS ||
       active.some((a) => {
         const history = histories.get(a.id)!;
+        if (a.disabled && to > lastReadingAt(history)) return false;
         const index = latestIndex(history, from);
+        if (index < 0) return false;
         const next = history[index + 1];
-        return index >= 0 && !(next && unchanged(history[index], next));
+        return next
+          ? !unchanged(history[index], next)
+          : to - history[index].observedAtMs > staleMs(a.id);
       }));
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
