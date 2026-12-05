@@ -262,6 +262,24 @@ describe('dashboard evidence and privacy', () => {
     ).pools[0];
     expect(sooner.forecastState).toBe('ready');
     expect(sooner.firstEmptyAtMs).toBe(now + (30 / 60) * HOUR_MS);
+    // A failing account beside one with no rate yet: no measured demand, so no forecast.
+    const failing = dashboard(
+      [account('a', { lastErrorAtMs: now }), account('b')],
+      [sample(now - 2 * HOUR_MS, 60), ...reenabled(now + 96 * HOUR_MS)]
+    ).pools[0];
+    expect(failing.forecastState).toBe('partial');
+    expect(failing.projected).toEqual([]);
+    // A stale account whose window reset since its last reading has no current rate.
+    const expired = dashboard(
+      [account('a'), account('b')],
+      [
+        ...serving,
+        sample(now - 20 * 60_000, 90, { accountId: 'b', resetAtMs: now - 60_000 }),
+        sample(now - 10 * 60_000, 80, { accountId: 'b', resetAtMs: now - 60_000 }),
+      ]
+    ).pools[0];
+    expect(expired.accounts[1].status).toBe('stale');
+    expect(expired.burnPointsPerHour).toBe(60);
     // No account has a measured rate yet: still collecting.
     expect(dashboard([account('b')], reenabled(now + HOUR_MS)).pools[0].forecastState).toBe(
       'collecting'

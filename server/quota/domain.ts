@@ -508,6 +508,8 @@ function buildPool(
   const forecastInputs: ForecastInput[] = [];
   // At least one account has a measured burn rate, so the forecast has demand to draw.
   let measuredDemand = false;
+  // The current rates of the accounts read now ('ok'), the ones the forecast uses.
+  const currentRates: { burn: number | null; drain: number | null }[] = [];
   // A stale or failing account's stand-in: its last reading at the plan it was read under, or the
   // current plan's full window once that window has reset.
   const heldPoints = (
@@ -553,11 +555,12 @@ function buildPool(
                     ? 'missing-window'
                     : 'ok';
     const rates = status === 'ok' ? pointRates(account.id, nowMs) : { burn: null, drain: null };
+    if (status === 'ok') currentRates.push(rates);
     // A reading counts at the plan it was taken under. Until one is taken under the current plan
-    // there is nothing to forecast from (the pool stays collecting).
+    // there is nothing to forecast from (the pool stays collecting). A fresh sample is `latest`.
     const readUnderCurrentPlan =
-      !!sample &&
-      weightOf(account, sample.observedAtMs).multiplier === weightOf(account, nowMs).multiplier;
+      !!latest &&
+      weightOf(account, latest.observedAtMs).multiplier === weightOf(account, nowMs).multiplier;
     if (
       status === 'ok' &&
       readUnderCurrentPlan &&
@@ -575,7 +578,10 @@ function buildPool(
         periodHours: sample.periodHours,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
       });
-    } else if ((status === 'error' || status === 'stale') && latest?.remainingPercent != null) {
+    } else if (
+      (status === 'error' || (status === 'stale' && readUnderCurrentPlan)) &&
+      latest?.remainingPercent != null
+    ) {
       // Its last reading stands in, with no demand of its own, so only its next reset changes
       // it, once, back to a full window: one already past left it full, and an unknown one leaves
       // it as it is. A failing account serves nothing; a stale one may still be routed to.
@@ -639,7 +645,6 @@ function buildPool(
   const eligible = accountViews.filter((a) => !a.disabled && a.status !== 'no-limit');
   const loaded = eligible.filter((a) => a.status === 'ok');
   const complete = loaded.length === eligible.length && !inventoryFailed;
-  const rates = active.map((a) => pointRates(a.id, nowMs));
   // Each account is its own stream; the total aggregates what the streams know. A stale or failing
   // account adds its last reading (100% once its window has reset since), counted in
   // `estimatedCount`. An account with no reading, an explicit missing window or a failed inventory
@@ -669,10 +674,12 @@ function buildPool(
           : 'ready';
   // A partial or stale pool still forecasts when every account that holds it back is a failing or
   // stale account with a stand-in balance: the note says the total is estimated, and the chart
-  // keeps its forecast. One quiet account never switches the pool's forecast off.
+  // keeps its forecast. One quiet account never switches the pool's forecast off. It needs measured
+  // demand, unless no account can serve any (then only resets change it).
   const forecastable =
     forecastState === 'ready' ||
-    ((forecastState === 'partial' || (forecastState === 'stale' && measuredDemand)) &&
+    ((forecastState === 'partial' || forecastState === 'stale') &&
+      (measuredDemand || forecastInputs.every((input) => input.idle)) &&
       !inventoryFailed &&
       active.length > 0 &&
       forecastInputs.length === active.length);
@@ -705,8 +712,8 @@ function buildPool(
     estimatedCount,
     // The rates the accounts have measured, summed: one account still measuring (or quiet) never
     // blanks the pool's rate.
-    burnPointsPerHour: inventoryFailed ? null : sumMeasured(rates.map((r) => r.burn)),
-    drainPointsPerHour: inventoryFailed ? null : sumMeasured(rates.map((r) => r.drain)),
+    burnPointsPerHour: inventoryFailed ? null : sumMeasured(currentRates.map((r) => r.burn)),
+    drainPointsPerHour: inventoryFailed ? null : sumMeasured(currentRates.map((r) => r.drain)),
     forecastState,
     firstEmptyAtMs: projection.firstEmptyAtMs,
     poolEmptyAtMs: projection.poolEmptyAtMs,

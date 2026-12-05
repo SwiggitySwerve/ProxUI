@@ -145,7 +145,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   the straight line between them when both share a reset cycle (reset times within 1 minute) and
   the balance did not rise; otherwise its last reading held; or 100% once its cycle reset during
   the silence. An explicit missing observation, no reading yet, and the stretch after its last
-  reading stay unknown. Current balances, rates and forecasts never use an estimate.
+  reading stay unknown. Current balances, rates and forecasts never use these interpolated
+  estimates; only the stand-ins described above.
   Full collections are at least 4 minutes apart: Anthropic's usage endpoint returns 429
   to bursts. After a confirmed reset attempt, a targeted refresh may read only the
   affected account, at most once per 20 seconds with per-account single flight. The account
@@ -173,12 +174,15 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   increasing balances and intervals longer than 15 minutes. At least ten
   minutes of eligible observations within the selected lookback are required.
   Drain is signed net depletion, including observed replenishment. A pool's
-  rates, current and recorded, sum the rates its accounts have measured; they
-  are unknown only when none has one.
-- Forecasts require a balance and future reset timestamp for every eligible
-  account and a measured burn rate for at least one. An account whose rate is
-  still being measured (re-enabled, just added or just reset) adds its balance
-  and no demand until it has one. The pool forecast models fill-first routing: the sum of
+  rates, current and recorded, sum the rates its accounts have measured (the
+  current one only from accounts read now); they are unknown only when none has one.
+- Forecasts require a balance and future reset timestamp for every account read
+  now and a measured burn rate for at least one (a pool where no account can
+  serve demand draws only its resets). An account whose rate is still being
+  measured (re-enabled, just added or just reset) adds its balance and no demand
+  until it has one. A stale or failing account stands in with its last reading,
+  read under the current plan if stale, and resets at most once; a stale one can
+  still serve demand, a failing one cannot. The pool forecast models fill-first routing: the sum of
   the accounts' recent burn rates, scaled by the selected scenario, is drawn from
   one account at a time, the one with quota whose window resets soonest, moving
   on when it drains. Per-account "predicted empty" still uses that account's own
