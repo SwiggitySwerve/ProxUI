@@ -153,14 +153,15 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   retiring accounts, and serializes with full collection. Each failed poll logs
   status, retry-after seconds and header names. A 429 with a Retry-After holds that account
   until then: no collection, targeted refresh or claim check reads it (a read queued behind the
-  collection that got the 429 included), and its issue stays raised. The hold is in memory: a
-  restart's first collection reads every account. Two usage reads of one Claude account, by any
-  path, are at least 90 s apart (`CLAUDE_READ_SPACING_MS`); only a claim's own read after its
-  send is exempt, and a collection's read made after a queued read was asked for is that read.
+  collection that got the 429 included), and its issue stays raised. The hold is in memory: after
+  a restart the first read of an account may get a new 429 and hold. Two usage reads of one
+  Claude account, by any path, are at least 90 s apart (`CLAUDE_READ_SPACING_MS`), across a
+  restart too (from its newest stored reading or failure); only a claim's own read after its
+  send is exempt, and a collection's read started after a queued read was asked for is that read.
   A Claude account with a window at 0% whose reset is still ahead, and no extra usage it
   can still spend, is read every 30 minutes (`EXHAUSTED_POLL_INTERVAL_MS`) instead of every 5,
-  and at the earliest reset of any of its windows; a claimed reset or a restart has the next
-  collection read it anyway. Its newest reading stays current for two checks
+  and at the earliest reset of either of its account-wide windows; a claimed reset or a restart
+  has the next collection read it anyway (after a restart, a failed read waits for the next check). Its newest reading stays current for two checks
   (`EXHAUSTED_STALE_MS`), so one failed check is not an error and its burn stays measured.
   Disabled/retired accounts are excluded. A failed inventory cannot look like
   an empty healthy provider. History describes the current eligible membership;
@@ -243,8 +244,10 @@ while collection is running, without requesting additional collections.
   it. Otherwise the check follows one targeted read through the collector, which records it
   and honors a Retry-After; the server never reads grants on its own beside the collector.
   `GET /v1/resets/grants?accountId=` answers the same `{status, observedAtMs}` for the claim
-  dialog and the page's own check. A rate-limited account is refused before anything is sent
-  (502, `stage: status`, `reason: rate_limited`, `retryAtMs`).
+  dialog and the page's own check. Held grants are checked again right before the claim is recorded
+  and sent. Without current held grants, a rate-limited account is refused before anything is
+  sent (502, `stage: status`, `reason: rate_limited`, `retryAtMs`); the claim itself is not a
+  usage read, so held grants still allow it.
 - A claim resolves the account to its validated source and auth index as the collector does,
   sends through that source's management `/requests/api-call` with the instance key file, and
   reuses the shared `src/` claim and parse helpers (Claude reads the organization first). It is

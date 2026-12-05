@@ -549,6 +549,21 @@ describe('server-owned reset claims', () => {
     expect(f.posts(CLAIM)).toHaveLength(0);
   });
 
+  test('a window that resets while a claim waits is caught right before the claim is sent', async () => {
+    const f = fixture();
+    f.hub.claude.fiveResetMs = 5 * 60_000;
+    await f.collect();
+    const account = f.account('claude');
+    f.advance(4 * 60_000);
+    // The grants were current when the claim began; the window resets during the organization read.
+    f.hub.onOrganizationRead = () => f.advance(2 * 60_000);
+    const response = await f.claim(claudeBody(account.id));
+    expect(response.status).toBe(502);
+    expect(await response.json()).toMatchObject({ stage: 'status' });
+    expect(f.posts(CLAIM)).toHaveLength(0);
+    expect((await (await f.send('/v1/resets/events')).json()).events).toEqual([]);
+  });
+
   test('one claim per account at a time', async () => {
     const f = fixture();
     await f.collect();

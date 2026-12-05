@@ -287,7 +287,9 @@ describe('enumerated quota sources', () => {
     release();
     await full;
     expect(await first).toBe(true);
-    expect(f.calls.filter((c) => c.body && c.body.url !== CLAUDE_PROFILE_URL)).toHaveLength(5);
+    // The collection read the Claude account after the targeted read was asked for, in the same
+    // millisecond: that read is the targeted one, and no second usage request follows.
+    expect(f.calls.filter((c) => c.body && c.body.url !== CLAUDE_PROFILE_URL)).toHaveLength(4);
     const afterFull = f.store.listAccounts();
     f.advance();
     f.inventories.set(account.instanceId!, { files: [credential(account.provider)] });
@@ -1098,7 +1100,8 @@ describe('memory-only account billing collection', () => {
     const account = f.store.listAccounts()[0];
     f.store.recordPlan(account.id, 'claude_pro', NOW);
     f.responses.set(CLAUDE_PROFILE_URL, { status_code: 500, body: SENTINEL });
-    let clock = NOW;
+    // Restarted once the last read no longer spaces the next one.
+    let clock = NOW + CLAUDE_READ_SPACING_MS;
     const restarted = new QuotaCollector(f.store, {
       sources: f.manifest.sources,
       revision: 'restart',
@@ -1283,6 +1286,46 @@ describe('fully used accounts and reset claims', () => {
     expect(usageReads(f)).toBe(2);
     expect(restarted.resets.size + restarted.windows.size).toBeGreaterThan(0);
     expect(restarted.exhausted.has(account.id)).toBe(true);
+  });
+  test('a restart keeps the spacing from the last stored read', async () => {
+    const f = fixture(['source-a']);
+    await f.collector.refresh();
+    let clock = NOW + 10_000;
+    const restarted = new QuotaCollector(f.store, {
+      sources: f.manifest.sources,
+      revision: 'synthetic-revision',
+      fetcher: f.fetcher,
+      now: () => clock,
+    });
+    cleanups.push(() => restarted.stop());
+    await restarted.refresh();
+    expect(usageReads(f)).toBe(1);
+    clock += MANUAL_REFRESH_INTERVAL_MS;
+    await restarted.refresh();
+    expect(usageReads(f)).toBe(2);
+  });
+  test("after a restart, a fully used account's failed first read waits for its next check", async () => {
+    const f = fixture(['source-a']);
+    f.responses.set(usageUrl, fullyUsed);
+    await f.collector.refresh();
+    f.responses.delete(usageUrl);
+    f.quotaFailures.add('source-a');
+    let clock = NOW + REFRESH_INTERVAL_MS;
+    const restarted = new QuotaCollector(f.store, {
+      sources: f.manifest.sources,
+      revision: 'synthetic-revision',
+      fetcher: f.fetcher,
+      now: () => clock,
+    });
+    cleanups.push(() => restarted.stop());
+    await restarted.refresh();
+    expect(usageReads(f)).toBe(2);
+    clock += REFRESH_INTERVAL_MS;
+    await restarted.refresh();
+    expect(usageReads(f)).toBe(2);
+    clock += EXHAUSTED_POLL_INTERVAL_MS - REFRESH_INTERVAL_MS;
+    await restarted.refresh();
+    expect(usageReads(f)).toBe(3);
   });
   test('Claude extra usage that can still be spent keeps the 5-minute reads', async () => {
     const f = fixture(['source-a']);
