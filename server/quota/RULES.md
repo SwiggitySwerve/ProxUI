@@ -172,7 +172,9 @@ credential UI. The store owns persistence; the collector uses only public APIs.
 - Burn is measured depletion per hour within matching reset cycles, excluding
   increasing balances and intervals longer than 15 minutes. At least ten
   minutes of eligible observations within the selected lookback are required.
-  Drain is signed net depletion, including observed replenishment.
+  Drain is signed net depletion, including observed replenishment. A pool's
+  rates, current and recorded, sum the rates its accounts have measured; they
+  are unknown only when none has one.
 - Forecasts require a balance and future reset timestamp for every eligible
   account and a measured burn rate for at least one. An account whose rate is
   still being measured (re-enabled, just added or just reset) adds its balance

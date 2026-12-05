@@ -251,6 +251,8 @@ describe('dashboard evidence and privacy', () => {
       ['ok', null],
     ]);
     expect(later.forecastState).toBe('ready');
+    expect(later.burnPointsPerHour).toBe(60);
+    expect(later.recorded.at(-1)?.burnPointsPerHour).toBe(60);
     expect(later.projected[0].remainingPoints).toBe(80);
     expect(later.firstEmptyAtMs).toBe(now + (50 / 60) * HOUR_MS);
     // Even when fill-first serves b first, the forecast draws the demand a has measured.

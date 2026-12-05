@@ -339,6 +339,12 @@ function accountHistories(
   return { scale, recorded, rates, histories, staleMs };
 }
 
+/** The sum of the values that are known; unknown only when none is. */
+function sumMeasured(values: (number | null)[]): number | null {
+  const known = values.filter((v): v is number => v !== null);
+  return known.length ? known.reduce((sum, v) => sum + v, 0) : null;
+}
+
 function lastReadingAt(history: readonly QuotaSample[]): number {
   return history.length ? history[history.length - 1].observedAtMs : -Infinity;
 }
@@ -451,8 +457,9 @@ function recordedHistory(
     return {
       atMs: at,
       remainingPoints: sumKnown(snapshots),
-      burnPointsPerHour: held ? null : sumKnown(historicalRates.map((r) => r.burn)),
-      drainPointsPerHour: held ? null : sumKnown(historicalRates.map((r) => r.drain)),
+      // The members' measured rates, summed: one still measuring never blanks the line.
+      burnPointsPerHour: held ? null : sumMeasured(historicalRates.map((r) => r.burn)),
+      drainPointsPerHour: held ? null : sumMeasured(historicalRates.map((r) => r.drain)),
     };
   });
 }
@@ -645,9 +652,6 @@ function buildPool(
     estimatedCount += 1;
     return heldPoints(view.id, view.remainingPercent, view.resetAtMs, view.observedAtMs!);
   });
-  const known = (values: (number | null)[]) => values.filter((v): v is number => v !== null);
-  const sumAvailable = (values: (number | null)[]) =>
-    known(values).length ? known(values).reduce((sum, v) => sum + v, 0) : null;
   const forecastState: QuotaPool['forecastState'] = noMappedWindow
     ? 'no-limit'
     : !eligible.length
@@ -699,16 +703,10 @@ function buildPool(
     capacityPoints: eligible.reduce((sum, a) => sum + a.plan.capacityPoints, 0),
     remainingPoints: inventoryFailed ? null : sumKnown(balances),
     estimatedCount,
-    burnPointsPerHour: complete
-      ? sumKnown(rates.map((r) => r.burn))
-      : inventoryFailed
-        ? null
-        : sumAvailable(rates.map((r) => r.burn)),
-    drainPointsPerHour: complete
-      ? sumKnown(rates.map((r) => r.drain))
-      : inventoryFailed
-        ? null
-        : sumAvailable(rates.map((r) => r.drain)),
+    // The rates the accounts have measured, summed: one account still measuring (or quiet) never
+    // blanks the pool's rate.
+    burnPointsPerHour: inventoryFailed ? null : sumMeasured(rates.map((r) => r.burn)),
+    drainPointsPerHour: inventoryFailed ? null : sumMeasured(rates.map((r) => r.drain)),
     forecastState,
     firstEmptyAtMs: projection.firstEmptyAtMs,
     poolEmptyAtMs: projection.poolEmptyAtMs,
