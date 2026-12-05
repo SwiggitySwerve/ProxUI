@@ -130,8 +130,10 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   16 Nov 2026: per-stream collection, fault-tolerant aggregation). An account whose sample is
   older than 15 minutes, or whose poll failed, is `stale`/`error` and never 0: in the pool total
   its last reading stands in (100% once its window has reset since), counted in `estimatedCount`,
-  and the forecast stays off until every stream is fresh. An account with no reading, an explicit
-  missing window or a failed inventory still leaves the total unknown.
+  and in the forecast it holds that balance with no demand of its own (user direction, 5 Dec 2026:
+  "We DO NOT BREAK THE POOL for one collector being down, it's an aggregate of parts not all or
+  nothing"). An account with no reading, an explicit missing window or a failed inventory still
+  leaves the total unknown.
   A successful response without a general window records an explicit missing
   observation, immediately superseding that window's previous balance.
   A failed poll marks an account errored only once its latest sample is older than
@@ -143,7 +145,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   the straight line between them when both share a reset cycle (reset times within 1 minute) and
   the balance did not rise; otherwise its last reading held; or 100% once its cycle reset during
   the silence. An explicit missing observation, no reading yet, and the stretch after its last
-  reading stay unknown. Current balances, rates and forecasts never use an estimate.
+  reading stay unknown. Current balances, rates and forecasts never use these interpolated
+  estimates; only the stand-ins described above.
   Full collections are at least 4 minutes apart: Anthropic's usage endpoint returns 429
   to bursts. After a confirmed reset attempt, a targeted refresh may read only the
   affected account, at most once per 20 seconds with per-account single flight. The account
@@ -170,9 +173,16 @@ credential UI. The store owns persistence; the collector uses only public APIs.
 - Burn is measured depletion per hour within matching reset cycles, excluding
   increasing balances and intervals longer than 15 minutes. At least ten
   minutes of eligible observations within the selected lookback are required.
-  Drain is signed net depletion, including observed replenishment.
-- Forecasts require current samples, rates and future reset timestamps for
-  every eligible account. The pool forecast models fill-first routing: the sum of
+  Drain is signed net depletion, including observed replenishment. A pool's
+  rates, current and recorded, sum the rates its accounts have measured (the
+  current one only from accounts read now); they are unknown only when none has one.
+- Forecasts require a balance and future reset timestamp for every account read
+  now and a measured burn rate for at least one (a pool where no account can
+  serve demand draws only its resets). An account whose rate is still being
+  measured (re-enabled, just added or just reset) adds its balance and no demand
+  until it has one. A stale or failing account stands in with its last reading,
+  read under the current plan if stale, and resets at most once; a stale one can
+  still serve demand, a failing one cannot. The pool forecast models fill-first routing: the sum of
   the accounts' recent burn rates, scaled by the selected scenario, is drawn from
   one account at a time, the one with quota whose window resets soonest, moving
   on when it drains. Per-account "predicted empty" still uses that account's own

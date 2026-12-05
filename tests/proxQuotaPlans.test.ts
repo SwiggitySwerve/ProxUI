@@ -261,6 +261,25 @@ describe('plan history', () => {
     expect(pool.forecastState).toBe('collecting');
   });
 
+  test('a stale balance read before a plan change does not unlock the forecast', () => {
+    const changed: StoredAccount = {
+      ...gemini,
+      planHistory: [
+        { plan: 'g1-ultra-lite-tier', fromMs: 0 },
+        { plan: 'g1-ultra-tier', fromMs: now - MIN },
+      ],
+    };
+    const lite = [reading(40, 44, before), reading(35, 42, before), reading(30, 40, before)];
+    const measured = [reading(10, 90, before), reading(5, 88, before), reading(0, 86, before)].map(
+      (row) => ({ ...row, accountId: 'h' })
+    );
+    const pool = dashboard([changed, { ...gemini, id: 'h' }], [...lite, ...measured]).pools.find(
+      (p) => p.provider === 'antigravity'
+    )!;
+    expect(pool.accounts.find((a) => a.id === 'g')?.status).toBe('stale');
+    expect(pool.projected).toEqual([]);
+  });
+
   test('a downgrade mid-window is not consumption', () => {
     const downgraded: StoredAccount = {
       ...gemini,
