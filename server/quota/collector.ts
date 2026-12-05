@@ -518,6 +518,8 @@ export class QuotaCollector {
    */
   private readonly claudeReads = new Map<string, { atMs: number; seq: number; ok: boolean }>();
   private claudeReadCount = 0;
+  /** `claudeReadCount` when a claim dropped the grants: older reads must not restore them. */
+  private readonly grantsDroppedAt = new Map<string, number>();
   private readonly resetCreditAttempts = new Map<string, number>();
   /**
    * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
@@ -745,6 +747,7 @@ export class QuotaCollector {
    */
   dropGrantStatus(accountId: string): void {
     this.latestGrantStatus.delete(accountId);
+    this.grantsDroppedAt.set(accountId, this.claudeReadCount);
   }
 
   /** Until when the provider asked not to read this account (a 429's Retry-After); null if not. */
@@ -938,6 +941,7 @@ export class QuotaCollector {
       this.latestGrantStatus.delete(id);
       this.rateLimitedUntil.delete(id);
       this.claudeReads.delete(id);
+      this.grantsDroppedAt.delete(id);
       this.resetCreditAttempts.delete(id);
       this.latestResetCredits.delete(id);
       this.exhaustedPolls.delete(id);
@@ -1617,7 +1621,7 @@ export class QuotaCollector {
     let windows: AccountQuotaWindow[];
     let usageBody: unknown;
     let upstream: unknown;
-    let read: { ok: boolean } | undefined;
+    let read: { seq: number; ok: boolean } | undefined;
     try {
       const claude = account.provider === 'claude';
       if (claude) {
@@ -1691,7 +1695,9 @@ export class QuotaCollector {
           const grants = isRecord(payload)
             ? parseAnthropicResetGrantStatus(payload.cedar_ember)
             : null;
-          if (grants) this.latestGrantStatus.set(account.id, grants);
+          // A read sent before a claim settled may still show the grant the claim spent.
+          const spentSince = !!read && read.seq <= (this.grantsDroppedAt.get(account.id) ?? 0);
+          if (grants && !spentSince) this.latestGrantStatus.set(account.id, grants);
           else this.latestGrantStatus.delete(account.id);
           if (snapshot) {
             this.latestBalances.set(account.id, {

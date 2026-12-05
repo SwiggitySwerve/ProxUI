@@ -712,6 +712,29 @@ describe('server-owned reset claims', () => {
     expect(windowOf(result.account, 'seven-day-fable')).toBe(100);
   });
 
+  test('a read that started before a claim does not bring back the grants it spent', async () => {
+    const f = fixture();
+    await f.collect();
+    const account = f.account('claude');
+    f.advance(CLAUDE_READ_SPACING_MS);
+    let release: () => void = () => {};
+    f.hub.usageGate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const early = f.collector.refreshAccount(account.id);
+    for (let i = 0; i < 200 && !f.hub.usageGateHit; i++) await Bun.sleep(2);
+    const claim = f.claim(claudeBody(account.id));
+    for (let i = 0; i < 200 && f.posts(CLAIM).length === 0; i++) await Bun.sleep(2);
+    // The claim's own read after it gets a 429; the early read answers with the grant unspent.
+    f.hub.usageRetryAfter = '600';
+    release();
+    await early;
+    expect(await (await claim).json()).toMatchObject({ outcome: 'reset', refreshed: false });
+    const grants = await f.send(`/v1/resets/grants?accountId=${encodeURIComponent(account.id)}`);
+    expect(grants.status).toBe(502);
+    expect(await grants.json()).toMatchObject({ reason: 'rate_limited' });
+  });
+
   test('a retry is refused when the account now reads another organization', async () => {
     const f = fixture();
     await f.collect();
