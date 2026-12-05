@@ -234,6 +234,37 @@ describe('dashboard evidence and privacy', () => {
     expect(dashboard([account()], samples).pools[0].forecastState).toBe('ready');
     expect(dashboard([account(), account('missing')], samples).pools[0].projected).toEqual([]);
   });
+  test('a re-enabled account with no rate yet adds its balance and keeps the pool forecast', () => {
+    // Disabled for hours, then re-enabled: one fresh reading, no rate yet. The pool is the sum of
+    // its parts: b adds its balance and no demand of its own; a's measured demand drives it.
+    const serving = [sample(now - 600_000, 60), sample(now, 50)];
+    const reenabled = (resetAtMs: number) => [
+      sample(now - 13 * HOUR_MS, 30, { accountId: 'b', resetAtMs }),
+      sample(now, 30, { accountId: 'b', resetAtMs }),
+    ];
+    const later = dashboard(
+      [account('a'), account('b')],
+      [...serving, ...reenabled(now + 96 * HOUR_MS)]
+    ).pools[0];
+    expect(later.accounts.map((a) => [a.status, a.burnPointsPerHour])).toEqual([
+      ['ok', 60],
+      ['ok', null],
+    ]);
+    expect(later.forecastState).toBe('ready');
+    expect(later.projected[0].remainingPoints).toBe(80);
+    expect(later.firstEmptyAtMs).toBe(now + (50 / 60) * HOUR_MS);
+    // Even when fill-first serves b first, the forecast draws the demand a has measured.
+    const sooner = dashboard(
+      [account('a'), account('b')],
+      [...serving, ...reenabled(now + HOUR_MS / 2)]
+    ).pools[0];
+    expect(sooner.forecastState).toBe('ready');
+    expect(sooner.firstEmptyAtMs).toBe(now + (30 / 60) * HOUR_MS);
+    // No account has a measured rate yet: still collecting.
+    expect(dashboard([account('b')], reenabled(now + HOUR_MS)).pools[0].forecastState).toBe(
+      'collecting'
+    );
+  });
   test('a failed poll does not hide a sample that is still fresh', () => {
     const samples = [sample(now - 720_000, 60), sample(now - 120_000, 50)];
     const pool = dashboard([account('a', { lastErrorAtMs: now })], samples).pools[0];
@@ -438,7 +469,9 @@ describe('dashboard evidence and privacy', () => {
       const data = dashboard([account('a'), account('b')], [...steady, sample(now - 2 * HOUR_MS, 90, { accountId: 'b' })]);
       expect(data.pools[0].remainingPoints).toBe(50 + 90);
       expect(data.pools[0].estimatedCount).toBe(1);
-      expect(data.pools[0].projected).toEqual([]);
+      // One quiet account never switches the forecast off: it holds its last reading.
+      expect(data.pools[0].forecastState).toBe('stale');
+      expect(data.pools[0].projected[0].remainingPoints).toBe(50 + 90);
     });
   });
   test('an account added later joins the history at its first sample instead of blanking it', () => {

@@ -499,6 +499,8 @@ function buildPool(
     );
   };
   const forecastInputs: ForecastInput[] = [];
+  // At least one account has a measured burn rate, so the forecast has demand to draw.
+  let measuredDemand = false;
   // A stale or failing account's stand-in: its last reading at the plan it was read under, or the
   // current plan's full window once that window has reset.
   const heldPoints = (
@@ -554,19 +556,22 @@ function buildPool(
       readUnderCurrentPlan &&
       sample?.resetAtMs &&
       sample.periodHours &&
-      sample.periodHours > 0 &&
-      rates.burn !== null
+      sample.periodHours > 0
     ) {
+      // An account whose rate is still being measured (re-enabled, just added or just reset)
+      // adds its balance and no demand of its own: the pool is the sum of its parts.
+      if (rates.burn !== null) measuredDemand = true;
       forecastInputs.push({
         remaining: scale(account.id, sample.remainingPercent, sample.observedAtMs)!,
-        rate: rates.burn * multiplier,
+        rate: (rates.burn ?? 0) * multiplier,
         resetAtMs: sample.resetAtMs,
         periodHours: sample.periodHours,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
       });
-    } else if (status === 'error' && latest?.remainingPercent != null) {
-      // It spends nothing, so only its next reset changes it, once, back to a full window: one
-      // already past left it full, and an unknown one leaves it as it is.
+    } else if ((status === 'error' || status === 'stale') && latest?.remainingPercent != null) {
+      // Its last reading stands in, with no demand of its own, so only its next reset changes
+      // it, once, back to a full window: one already past left it full, and an unknown one leaves
+      // it as it is. A failing account serves nothing; a stale one may still be routed to.
       forecastInputs.push({
         remaining: heldPoints(
           account.id,
@@ -579,7 +584,7 @@ function buildPool(
           latest.resetAtMs !== null && latest.resetAtMs > nowMs ? latest.resetAtMs : Infinity,
         periodHours: Infinity,
         capacity: scale(account.id, POINTS_PER_UNIT, nowMs)!,
-        idle: true,
+        idle: status === 'error',
       });
     }
     const emptyAt =
@@ -655,14 +660,15 @@ function buildPool(
         ? eligible.some((a) => a.status === 'stale')
           ? 'stale'
           : 'partial'
-        : forecastInputs.length !== active.length
+        : forecastInputs.length !== active.length || !measuredDemand
           ? 'collecting'
           : 'ready';
-  // A partial pool still forecasts when every account that holds it back is a failing account with a
-  // stand-in balance: the note says the total is estimated, and the chart keeps its forecast.
+  // A partial or stale pool still forecasts when every account that holds it back is a failing or
+  // stale account with a stand-in balance: the note says the total is estimated, and the chart
+  // keeps its forecast. One quiet account never switches the pool's forecast off.
   const forecastable =
     forecastState === 'ready' ||
-    (forecastState === 'partial' &&
+    ((forecastState === 'partial' || (forecastState === 'stale' && measuredDemand)) &&
       !inventoryFailed &&
       active.length > 0 &&
       forecastInputs.length === active.length);
