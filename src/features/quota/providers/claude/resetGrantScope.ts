@@ -1,5 +1,11 @@
 import { createApiCallApi } from '@/services/api/apiCall';
-import { readClaudeOrganization, readClaudeResetGrants } from '@/services/api/claudeResetGrants';
+import {
+  AnthropicResetGrantError,
+  readClaudeOrganization,
+  readClaudeResetGrants,
+  type AnthropicResetGrantStatus,
+} from '@/services/api/claudeResetGrants';
+import { isRecord } from '@/utils/helpers';
 import type { SourceOwner, SourceSession } from '@/services/api/sourceSession';
 import { refreshPoolAccountAfterReset } from '@/features/quotaPool/accountSync';
 import { poolSourceAccountId } from '@/features/quotaPool/resetAccounts';
@@ -18,7 +24,10 @@ import { generateResetGrantRequestId } from './resetGrantRequestId';
 export interface ResetGrantScope {
   current: () => boolean;
   revision: () => number;
+  /** A live hub read: only for an account the history server does not serve. */
   read: ReturnType<typeof createResetGrantReader>;
+  /** The history server's grants for a served account (`serverGrants`). */
+  serverRead: ReturnType<typeof createResetGrantReader>;
   operations: ReturnType<typeof createResetGrantOperations>;
 }
 
@@ -47,10 +56,14 @@ export function createSourceResetGrants(session: SourceSession): ResetGrantScope
   // Constant per owner so a claim interrupted by closing its page still releases its key.
   const revision = () => session.owner.sourceGeneration;
   const read = (authIndex: string) => readClaudeResetGrants(authIndex, api);
+  const serverRead = (authIndex: string) =>
+    serverGrants(poolSourceAccountId(session.owner.instanceId, 'claude', authIndex));
   const operations = createResetGrantOperations(
     {
       revision,
-      readStatus: read,
+      // Every claim is sent and checked again by the history server, so the page checks against
+      // the grants the server holds: Anthropic answers usage reads close together with 429.
+      readStatus: serverRead,
       readOrganization: (authIndex) => readClaudeOrganization(authIndex, api),
       // The server spends the grant (it reads the organization itself), records the claim and
       // clears the hub's cooldown; the page's own organization read only pins its retries.
@@ -76,6 +89,7 @@ export function createSourceResetGrants(session: SourceSession): ResetGrantScope
     current,
     revision,
     read: createResetGrantReader({ revision, read }),
+    serverRead: createResetGrantReader({ revision, read: serverRead }),
     operations: {
       ...operations,
       // Every page claims through here, so a claim re-reads its account on the history server
@@ -96,4 +110,24 @@ export function createSourceResetGrants(session: SourceSession): ResetGrantScope
   };
   scopes.set(session, scope);
   return scope;
+}
+
+/**
+ * The grants the history server holds for one account (`GET /v1/resets/grants`): its current
+ * reading, or one read it makes and records. A 429 it was given stays a rate-limit failure.
+ */
+async function serverGrants(accountId: string) {
+  let answer: unknown;
+  try {
+    answer = await createQuotaPoolApi().resetGrants(accountId);
+  } catch (error) {
+    const details = isRecord(error) && isRecord(error.details) ? error.details : {};
+    throw new AnthropicResetGrantError(
+      details.reason === 'rate_limited' ? 'rate_limited' : 'upstream'
+    );
+  }
+  const status = isRecord(answer) ? answer.status : undefined;
+  if (!isRecord(status) || typeof status.eligible !== 'boolean' || !Array.isArray(status.grants))
+    throw new AnthropicResetGrantError('malformed');
+  return status as unknown as AnthropicResetGrantStatus;
 }

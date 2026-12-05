@@ -16,6 +16,7 @@ import { sourceQuotaStore } from '../src/stores/sourceQuotaStores';
 import { getQuotaCacheKey } from '../src/utils/quota/identity';
 import type { PoolDashboard } from '../src/domain/quotaPool/types';
 import { CODEX_RATE_LIMIT_RESET_CREDITS_CONSUME_URL } from '../src/utils/quota';
+import { parseAnthropicResetGrantStatus } from '../src/services/api/claudeResetGrants';
 import { hubs } from './helpers/sourceHubs';
 import type { ApiClient } from '../src/services/api/transport';
 
@@ -30,7 +31,17 @@ afterEach(() => restores.splice(0).forEach((spy) => spy.mockRestore()));
 /** The quota history server: pages spend resets through it, then ask it to re-read. */
 function historyServer(options: { outcome?: string; gate?: Promise<void> } = {}) {
   const posts: { url: string; body: unknown }[] = [];
+  const gets: { url: string; params: unknown }[] = [];
   const client = {
+    // The grants the server holds for the account (GET /v1/resets/grants).
+    get: async (url: string, config?: { params?: unknown }) => {
+      gets.push({ url, params: config?.params });
+      if (url !== '/prox/resets/grants') return {};
+      return {
+        status: parseAnthropicResetGrantStatus({ eligible: true, at_limit: true, grants: [grant] }),
+        observedAtMs: 0,
+      };
+    },
     post: async (url: string, body: unknown) => {
       posts.push({ url, body });
       if (url !== '/prox/resets/claim') return { refreshed: true };
@@ -44,7 +55,7 @@ function historyServer(options: { outcome?: string; gate?: Promise<void> } = {})
     },
   } as unknown as ApiClient;
   restores.push(spyOn(apiClient, 'captureConnection').mockReturnValue(client));
-  return posts;
+  return Object.assign(posts, { gets });
 }
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -191,7 +202,11 @@ describe('a confirmed reset attempt re-reads that account on the history server'
 
   test('a Claude claim, from any page, posts one targeted refresh for its account', async () => {
     const posts = historyServer();
-    const sessions = hubs(['claude-primary'], claudeHub);
+    const usageReads: unknown[] = [];
+    const sessions = hubs(['claude-primary'], (config, payload) => {
+      if (payload?.url?.includes('/api/oauth/usage')) usageReads.push(payload);
+      return claudeHub(config, payload);
+    });
     // Two pages claim through the same session; only the claim that ran posts.
     const authFiles = createAuthFilesSourceScope(sessions.captureSource('claude-primary'));
     const answer = await createSourceResetGrants(authFiles.session).operations.run(
@@ -201,6 +216,14 @@ describe('a confirmed reset attempt re-reads that account on the history server'
     );
     await flush();
     expect(answer).toMatchObject({ code: 'reset' });
+    // Its check uses the grants the server holds: the page reads no usage from the hub.
+    expect(usageReads).toEqual([]);
+    expect(posts.gets).toEqual([
+      {
+        url: '/prox/resets/grants',
+        params: { accountId: poolSourceAccountId('claude-primary', 'claude', 'auth-1') },
+      },
+    ]);
     // The page spends the grant through the server (never the provider directly), then re-reads.
     expect(posts).toEqual([
       {

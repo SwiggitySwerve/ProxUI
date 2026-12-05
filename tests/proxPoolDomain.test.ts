@@ -2,7 +2,13 @@ import { describe, expect, test } from 'bun:test';
 import { buildDashboard, measuredRates, projectPool } from '../server/quota/domain';
 import type { DashboardOptions } from '../server/quota/domain';
 import type { QuotaSample, StoredAccount } from '../server/quota/types';
-import { HOUR_MS, STALE_MS } from '../server/quota/types';
+import {
+  EXHAUSTED_POLL_INTERVAL_MS,
+  EXHAUSTED_STALE_MS,
+  HOUR_MS,
+  STALE_MS,
+} from '../server/quota/types';
+import { buildAccounts } from '../server/quota/accounts';
 
 const now = Date.UTC(2026, 9, 27, 12);
 const account = (id = 'a', patch: Partial<StoredAccount> = {}): StoredAccount => ({
@@ -729,5 +735,153 @@ describe('account identifiers', () => {
     const identifier = view.pools[0].accounts[0].identifier;
     expect(identifier).toBe('sec•••on');
     expect(JSON.stringify(view)).not.toContain('credential-file');
+  });
+});
+
+describe('accounts read every 30 minutes because they are fully used', () => {
+  const checked = now - EXHAUSTED_POLL_INTERVAL_MS;
+  const quiet = new Set(['a']);
+  const outOfWeekly = (at: number, accountId = 'a') => [
+    sample(at, 0, { accountId, resetAtMs: now + 48 * HOUR_MS }),
+    sample(at, 40, { accountId, window: 'five-hour', periodHours: 5, resetAtMs: now + HOUR_MS }),
+  ];
+  const view = (
+    accounts: StoredAccount[],
+    samples: QuotaSample[],
+    exhausted: ReadonlySet<string>,
+    patch: Partial<DashboardOptions> = {}
+  ) => buildDashboard(accounts, samples, { ...options, ...patch }, { ...collection, exhausted });
+  const listed = (samples: QuotaSample[], exhausted: ReadonlySet<string>, patch = {}) =>
+    buildAccounts({
+      accounts: [account('a', patch)],
+      latestSamples: samples,
+      windows: new Map(),
+      resets: new Map(),
+      billing: new Map(),
+      balances: new Map(),
+      exhausted,
+      nowMs: now,
+      reveal: false,
+      collection: { lastRefreshAtMs: now, nextRefreshAtMs: now, refreshing: false },
+    }).accounts[0].status;
+  test('stay current between checks in both windows and in the account list', () => {
+    for (const window of ['weekly', 'five-hour'] as const) {
+      const pool = view([account()], outOfWeekly(checked), quiet, { window }).pools[0];
+      expect(pool.accounts[0].status).toBe('ok');
+    }
+    expect(view([account()], outOfWeekly(checked), quiet).pools[0].accounts[0].remainingPercent).toBe(0);
+    expect(listed(outOfWeekly(checked), quiet)).toBe('ok');
+  });
+  test('one failed check is not yet an error; a second one is', () => {
+    const failed = { lastErrorAtMs: now - 60_000 };
+    const once = now - 2 * EXHAUSTED_POLL_INTERVAL_MS + 60_000;
+    expect(listed(outOfWeekly(once), quiet, failed)).toBe('ok');
+    const pool = view([account('a', failed)], outOfWeekly(once), quiet);
+    expect(pool.pools[0].accounts[0].status).toBe('ok');
+    const twice = now - 2 * EXHAUSTED_POLL_INTERVAL_MS - STALE_MS - 1;
+    expect(listed(outOfWeekly(twice), quiet, failed)).toBe('error');
+  });
+  test('only accounts the collector holds quiet get the longer limit', () => {
+    expect(view([account()], outOfWeekly(checked), new Set()).pools[0].accounts[0].status).toBe(
+      'stale'
+    );
+    expect(listed(outOfWeekly(checked), new Set())).toBe('stale');
+    const late = now - EXHAUSTED_STALE_MS - 1;
+    expect(view([account()], outOfWeekly(late), quiet).pools[0].accounts[0].status).toBe('stale');
+    expect(listed(outOfWeekly(late), quiet)).toBe('stale');
+  });
+  test("keep the pool chart's burn, drain and newest balance known", () => {
+    // b is read every 5 minutes and burns 1%/5 min; a is read every 30 minutes at 0%.
+    const samples: QuotaSample[] = [];
+    for (let at = now - 3 * HOUR_MS; at <= now - 20 * 60_000; at += EXHAUSTED_POLL_INTERVAL_MS)
+      samples.push(...outOfWeekly(at).filter((entry) => entry.window === 'weekly'));
+    for (let at = now - 3 * HOUR_MS, left = 90; at <= now; at += 300_000, left -= 1)
+      samples.push(sample(at, left, { accountId: 'b' }));
+    const pool = view([account('a'), account('b')], samples, quiet).pools[0];
+    const recent = pool.recorded.filter((point) => point.atMs >= now - HOUR_MS);
+    expect(recent.length).toBeGreaterThan(0);
+    expect(recent.every((point) => point.burnPointsPerHour !== null)).toBe(true);
+    expect(recent.every((point) => point.drainPointsPerHour !== null)).toBe(true);
+    expect(recent.every((point) => point.remainingPoints !== null)).toBe(true);
+    expect(pool.burnPointsPerHour).not.toBeNull();
+    // A past quiet stretch keeps its measured zero burn once the account is back to normal reads.
+    const past = view([account('a'), account('b')], samples, new Set()).pools[0];
+    const earlier = past.recorded.filter(
+      (point) => point.atMs >= now - 2 * HOUR_MS && point.atMs <= now - HOUR_MS
+    );
+    expect(earlier.every((point) => point.burnPointsPerHour !== null)).toBe(true);
+  });
+  test('going quiet does not rewrite older history', () => {
+    // A day-old 40-minute outage while the balance fell: never a measured interval or held line.
+    const samples: QuotaSample[] = [];
+    const day = now - 24 * HOUR_MS;
+    for (let at = day - HOUR_MS, left = 70; at <= day; at += 300_000, left -= 1)
+      samples.push(sample(at, left, { resetAtMs: now + 48 * HOUR_MS }));
+    samples.push(sample(day + 40 * 60_000, 50, { resetAtMs: now + 48 * HOUR_MS }));
+    samples.push(...outOfWeekly(checked));
+    // b, read every 5 minutes throughout, gives the chart points inside a's outage.
+    for (let at = day - HOUR_MS, left = 90; at <= day + HOUR_MS; at += 300_000, left -= 0.5)
+      samples.push(sample(at, left, { accountId: 'b', resetAtMs: now + 48 * HOUR_MS }));
+    const accounts = [account('a'), account('b')];
+    const before = view(accounts, samples, new Set()).pools[0].recorded;
+    const after = view(accounts, samples, quiet).pools[0].recorded;
+    const old = (points: typeof before) => points.filter((point) => point.atMs < now - HOUR_MS);
+    expect(old(before).some((point) => point.atMs > day && point.atMs < day + 40 * 60_000)).toBe(
+      true
+    );
+    expect(old(after)).toEqual(old(before));
+  });
+  test('the end of a quiet stretch keeps its burn known after the window resets', () => {
+    const samples: QuotaSample[] = [];
+    const resetAt = now - 10 * 60_000;
+    for (let at = now - 3 * HOUR_MS; at <= now - HOUR_MS; at += EXHAUSTED_POLL_INTERVAL_MS)
+      samples.push(sample(at, 0, { resetAtMs: resetAt }));
+    samples.push(sample(now - 5 * 60_000, 100, { resetAtMs: now + 7 * 24 * HOUR_MS }));
+    for (let at = now - 3 * HOUR_MS, left = 90; at <= now; at += 300_000, left -= 1)
+      samples.push(sample(at, left, { accountId: 'b' }));
+    const pool = view([account('a'), account('b')], samples, new Set()).pools[0];
+    const ended = pool.recorded.filter((point) => point.atMs >= now - HOUR_MS && point.atMs < resetAt);
+    expect(ended.length).toBeGreaterThan(0);
+    expect(ended.every((point) => point.burnPointsPerHour !== null)).toBe(true);
+  });
+  test('a pool of only quiet accounts keeps a continuous burn line', () => {
+    const samples: QuotaSample[] = [];
+    for (let at = now - 3 * HOUR_MS; at <= now - 20 * 60_000; at += EXHAUSTED_POLL_INTERVAL_MS)
+      samples.push(sample(at, 0, { resetAtMs: now + 48 * HOUR_MS }));
+    const pool = view([account()], samples, quiet).pools[0];
+    expect(pool.recorded.length).toBeGreaterThan(2);
+    expect(pool.recorded.slice(1).every((point) => point.burnPointsPerHour === 0)).toBe(true);
+  });
+  test('neither a disabled account that left nor quiet accounts read apart break that line', () => {
+    const samples: QuotaSample[] = [sample(now - 48 * HOUR_MS, 30, { accountId: 'c' })];
+    // a and b are both fully used and read 20 and 10 minutes apart in turn.
+    for (let at = now - 155 * 60_000; at <= now - 35 * 60_000; at += EXHAUSTED_POLL_INTERVAL_MS) {
+      samples.push(sample(at, 0, { accountId: 'a', resetAtMs: now + 48 * HOUR_MS }));
+      samples.push(sample(at + 20 * 60_000, 0, { accountId: 'b', resetAtMs: now + 48 * HOUR_MS }));
+    }
+    const accounts = [account('a'), account('b'), account('c', { disabled: true })];
+    const pool = view(accounts, samples, new Set(['a', 'b'])).pools[0];
+    // Once each has two readings, every reading is a point with a measured burn: no held points.
+    const recent = pool.recorded.filter((point) => point.atMs >= now - 105 * 60_000);
+    expect(recent).toHaveLength(7);
+    expect(recent.every((point) => point.burnPointsPerHour === 0)).toBe(true);
+  });
+  test('an account at 0% the collector does not hold quiet stops adding burn after 15 minutes', () => {
+    const samples: QuotaSample[] = [];
+    for (let at = now - 140 * 60_000 - 20 * 60_000, left = 60; left >= 0; at += 600_000, left -= 5)
+      samples.push(sample(at, left, { resetAtMs: now + 48 * HOUR_MS }));
+    const last = samples[samples.length - 1].observedAtMs;
+    expect(now - last).toBeGreaterThan(STALE_MS);
+    for (let at = now - 2 * HOUR_MS; at <= now; at += 300_000)
+      samples.push(sample(at, 50, { accountId: 'b', resetAtMs: now + 48 * HOUR_MS }));
+    const pool = view([account('a'), account('b')], samples, new Set()).pools[0];
+    expect(pool.accounts.find((entry) => entry.id === 'a')!.status).toBe('stale');
+    expect(pool.burnPointsPerHour).toBe(0);
+  });
+  test('a 30-minute gap with any change in balance is still not a measured interval', () => {
+    const points = [sample(now - 1_800_000, 10), sample(now, 5)];
+    expect(measuredRates(points, now, 3).burn).toBeNull();
+    const same = [sample(now - 1_800_000, 0), sample(now, 0)];
+    expect(measuredRates(same, now, 3).burn).toBe(0);
   });
 });

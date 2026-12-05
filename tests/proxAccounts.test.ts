@@ -16,6 +16,7 @@ import { poolSourceAccountId } from '../src/features/quotaPool/resetAccounts';
 import { serverCodexState } from '../src/features/quotaPool/serverQuota';
 import { apiCallApi } from '../src/services/api';
 import { testQuotaDependencies } from './helpers/quotaDependencies';
+import { CLAUDE_READ_SPACING_MS } from '../server/quota/types';
 import {
   CLAUDE_PROFILE_URL,
   CLAUDE_USAGE_URL,
@@ -480,7 +481,7 @@ describe('Codex credit balance on /v1/accounts', () => {
 });
 
 describe('POST /v1/refresh {accountId}', () => {
-  test('says when the next read may happen once the 20 s floor skips one', async () => {
+  test('says when the next read may happen once the floor skips one (90 s for Claude)', async () => {
     const s = stack();
     await s.collector.refresh();
     s.advance(11 * 60_000);
@@ -492,8 +493,8 @@ describe('POST /v1/refresh {accountId}', () => {
     const read = s.advance(0);
     expect(await post()).toEqual({ refreshed: true, retryAtMs: null });
     s.advance(5_000);
-    expect(await post()).toEqual({ refreshed: false, retryAtMs: read + 20_000 });
-    s.advance(16_000);
+    expect(await post()).toEqual({ refreshed: false, retryAtMs: read + CLAUDE_READ_SPACING_MS });
+    s.advance(CLAUDE_READ_SPACING_MS - 5_000);
     expect(await post()).toEqual({ refreshed: true, retryAtMs: null });
   });
 

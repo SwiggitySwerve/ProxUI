@@ -191,6 +191,12 @@ test('a Fable claim recomputes pool points, forecast, resets and every page from
   const refreshes: { accountId: string; refreshed: boolean }[] = [];
   restores.push(
     spyOn(apiClient, 'captureConnection').mockReturnValue({
+      // The claim's check reads the grants the server holds, through the same handler.
+      get: async (url: string, config: { params: { accountId: string } }) => {
+        if (url !== '/prox/resets/grants') return {};
+        const query = new URLSearchParams({ accountId: config.params.accountId });
+        return (await request(`/v1/resets/grants?${query}`)).json();
+      },
       post: async (url: string, body: { accountId: string }) => {
         // The page spends the grant through the server, which claims on the hub itself.
         if (url === '/prox/resets/claim') return (await request('/v1/resets/claim', body)).json();
@@ -291,9 +297,9 @@ test('a Fable claim recomputes pool points, forecast, resets and every page from
     expect(remaining(store, 'seven-day-fable')).toBe(100);
   }
 
-  // One follow-up read, no sooner than the 20 s floor, in case the provider lags.
+  // One follow-up read, well past the spacing of Claude reads, in case the provider lags.
   expect(followUps).toHaveLength(1);
-  clock += 21_000;
+  clock += FOLLOW_UP_DELAY_MS;
   followUps[0]!();
   await until(() => refreshes.length === 2);
   expect(refreshes[1]).toEqual({ accountId, refreshed: true });

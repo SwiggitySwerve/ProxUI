@@ -13,6 +13,7 @@ import {
   sourceResourceKey,
   type SourceSession,
 } from '@/services/api/sourceSession';
+import { parseAnthropicResetGrantStatus } from '@/services/api/claudeResetGrants';
 import { createQuotaStore } from '@/stores/useQuotaStore';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
 import {
@@ -81,9 +82,25 @@ afterEach(() => {
   spies.splice(0).forEach((spy) => spy.mockRestore());
 });
 /** The quota history server, through which every page spends resets. */
-function historyServer(answer: (body: Record<string, unknown>) => unknown | Promise<unknown>) {
+function historyServer(
+  answer: (body: Record<string, unknown>) => unknown | Promise<unknown>,
+  onGrants?: () => void
+) {
   const claims: Record<string, unknown>[] = [];
   const client = {
+    // The grants the server holds (GET /v1/resets/grants), which a claim's check reads.
+    get: async (url: string) => {
+      if (url !== '/prox/resets/grants') return {};
+      onGrants?.();
+      return {
+        status: parseAnthropicResetGrantStatus({
+          eligible: true,
+          at_limit: true,
+          grants: [{ id: 'same-grant', resets_total: 2, resets_left: 2, usable_now: true }],
+        }),
+        observedAtMs: 0,
+      };
+    },
     post: async (url: string, body: Record<string, unknown>) => {
       if (url !== '/prox/resets/claim') return { refreshed: true };
       claims.push(body);
@@ -389,11 +406,8 @@ test('Claude grant reads, preflight and claim have owner-local journals and stal
 test('a Claude claim is never sent once its connection was replaced during the preflight', async () => {
   forbidSingleton();
   const organization = '11111111-2222-3333-4444-555555555555';
-  let reads = 0;
   const f = fixture(({ payload }) => {
     if (payload.url.endsWith('/profile')) return envelope({ organization: { uuid: organization } });
-    // The user switches connection while the eligibility read is answered.
-    if (++reads === 2) f.sessions.configure([connections[1]]);
     return envelope({
       cedar_ember: {
         eligible: true,
@@ -402,10 +416,16 @@ test('a Claude claim is never sent once its connection was replaced during the p
       },
     });
   });
-  const claims = historyServer(() => spent());
+  // The user switches connection while the server answers the eligibility read.
+  const claims = historyServer(
+    () => spent(),
+    () => f.sessions.configure([connections[1]])
+  );
   const a = createQuotaAdapters(f.capture('alpha')).claude.resetGrants!;
   await a.read('007');
-  await expect(a.operations.run('same-key', '007', 'same-grant')).rejects.toThrow();
+  await expect(a.operations.run('same-key', '007', 'same-grant')).rejects.toThrow(
+    'operation: session'
+  );
   expect(claims).toHaveLength(0);
 });
 

@@ -48,8 +48,8 @@ export function useClaudeResetGrants(
   spendBlocked = false,
   /**
    * The account is served by the history server: its held resets come from that reading and the
-   * hub is not polled. The grants (their ids, which a claim needs) are read live once, when the
-   * claim dialog opens: a named exception (src/features/quota/RULES.md).
+   * hub is not polled. The grants (their ids, which a claim needs) come from the history server
+   * when the claim dialog opens (`scope.serverRead`).
    */
   server?: { resets: AccountResets | null }
 ) {
@@ -209,12 +209,12 @@ export function useClaudeResetGrants(
         onConfirm: () => spend(pickedId),
       });
     if (server && !pending) {
-      // The one live hub read of a served account: the grants, with the ids a claim sends.
+      // The grants, with the ids a claim sends, as the history server holds them: no hub read.
       lock.current = true;
       setBusy(true);
       setMessage('');
       scope
-        .read(authIndex)
+        .serverRead(authIndex)
         .then(
           (live) => {
             if (!current()) return;
