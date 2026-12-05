@@ -1170,6 +1170,26 @@ describe('fully used accounts and reset claims', () => {
       expect(usageReads(f)).toBe(reads);
     }
   });
+  test("a claim's read refused by a Retry-After is the first read once the wait is over", async () => {
+    const f = fixture(['source-a']);
+    f.responses.set(usageUrl, fullyUsed);
+    await f.collector.refresh();
+    const account = f.store.listAccounts().find((a) => a.provider === 'claude')!;
+    f.advance(REFRESH_INTERVAL_MS);
+    f.responses.set(usageUrl, { status_code: 429, header: { 'Retry-After': ['400'] }, body: '' });
+    // A targeted read gets the 429; the claim's forced read after it is not sent at all.
+    expect(await f.collector.refreshAccount(account.id)).toBe(false);
+    expect(await f.collector.refreshAccount(account.id, { force: true })).toBe(false);
+    expect(usageReads(f)).toBe(2);
+    f.responses.set(usageUrl, fullyUsed);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(2);
+    // Past the wait, and well before its 30-minute check: the claim's read is made now.
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(3);
+  });
   test('after a restart the first collection reads a fully used account, then it is quiet again', async () => {
     const f = fixture(['source-a']);
     f.responses.set(usageUrl, fullyUsed);

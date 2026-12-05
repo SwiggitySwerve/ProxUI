@@ -12,8 +12,11 @@ import type { SourceOwner } from '@/services/api/sourceSession';
 import { normalizeAuthIndex } from '@/utils/authIndex';
 import { poolSourceAccountId } from './resetAccounts';
 
-/** The server allows one targeted read per account every 20 s; the follow-up waits just past it. */
-export const FOLLOW_UP_DELAY_MS = 20_500;
+/**
+ * The claim's own read just ran, and Anthropic answers usage reads under 90 s apart with 429 a
+ * quarter of the time (server/quota/types.ts): the follow-up waits well past that.
+ */
+export const FOLLOW_UP_DELAY_MS = 2 * 60_000;
 
 const poolReloads = new Set<() => void>();
 /** A mounted pool resource registers here to reload once an account was re-read. */

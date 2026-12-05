@@ -151,7 +151,13 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   which a browser can build from a source and an auth index; both are one account, one flight.
   It uses the same validated source inventory without recording membership or
   retiring accounts, and serializes with full collection. Each failed poll logs
-  status, retry-after seconds and header names.
+  status, retry-after seconds and header names. A 429 with a Retry-After holds that account
+  until then: no collection, targeted refresh or claim check reads it, and its issue stays
+  raised. A Claude account with a window at 0% whose reset is still ahead, and no extra usage it
+  can still spend, is read every 30 minutes (`EXHAUSTED_POLL_INTERVAL_MS`) instead of every 5,
+  and at the earliest reset of any of its windows; a claimed reset or a restart has the next
+  collection read it anyway. Its newest reading stays current for two checks
+  (`EXHAUSTED_STALE_MS`), so one failed check is not an error and its burn stays measured.
   Disabled/retired accounts are excluded. A failed inventory cannot look like
   an empty healthy provider. History describes the current eligible membership;
   an account joins it at its first stored sample, so adding an account never
@@ -228,6 +234,12 @@ while collection is running, without requesting additional collections.
   `seven-day-fable` included, plus reset counts). Events are history: no pruning, no names, and an
   account purge leaves them. `GET /v1/resets/events` returns them without names or emails unless
   `reveal=true`, like `/v1/pools`.
+- A new Claude claim is checked against the grants the collector holds while the account's
+  reading is current, otherwise after one targeted read through the collector, which records it
+  and honors a Retry-After; the server never reads grants on its own beside the collector.
+  `GET /v1/resets/grants?accountId=` answers the same `{status, observedAtMs}` for the claim
+  dialog and the page's own check. A rate-limited account is refused before anything is sent
+  (502, `stage: status`, `reason: rate_limited`, `retryAtMs`).
 - A claim resolves the account to its validated source and auth index as the collector does,
   sends through that source's management `/requests/api-call` with the instance key file, and
   reuses the shared `src/` claim and parse helpers (Claude reads the organization first). It is
@@ -270,7 +282,7 @@ while collection is running, without requesting additional collections.
   304 (the same helper as `/v1/inventory`). The hash, `version`, is also the first field of the
   body (hashed over the rest), so a browser can ask again without access to the header.
 - `POST /v1/refresh {accountId}` answers `{refreshed, retryAtMs}`. `retryAtMs` is the time the
-  20 s per-account floor lets the next targeted read run, set only when that floor skipped this
-  one, otherwise null. The page-wide refresh answers with the existing `nextRefreshAtMs` (the
+  20 s per-account floor or a 429's Retry-After lets the next targeted read run, set only when
+  one of them skipped this one, otherwise null. The page-wide refresh answers with the existing `nextRefreshAtMs` (the
   4 minute floor).
 - Billing readings and ChatGPT account IDs are memory-only. Never persist or log the provider account ID or send it to the browser. Codex subscription attempts are gated per account for six hours, including failures and targeted refreshes. Claude profile attempts (which also carry the plan) are gated per account for 30 minutes, including failures; a targeted refresh re-reads after 5 minutes. Claude reads once after restart even with a fresh stored plan. Billing failures preserve the previous reading.

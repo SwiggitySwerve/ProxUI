@@ -4,8 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHandler } from '../server/app';
 import { ResetClaims } from '../server/quota/claims';
-import { QuotaCollector } from '../server/quota/collector';
+import { QuotaCollector, retryAfterMs } from '../server/quota/collector';
 import { QuotaStore } from '../server/quota/store';
+import { MANUAL_REFRESH_INTERVAL_MS, STALE_MS } from '../server/quota/types';
 import type { DeploymentSource } from '../src/domain/providerSources/types';
 import {
   CODEX_RATE_LIMIT_RESET_CREDITS_CONSUME_URL,
@@ -52,6 +53,8 @@ function fixture() {
     usageGate: null as Promise<void> | null,
     usageGateHit: false,
     onOrganizationRead: null as (() => void) | null,
+    /** Answers usage reads with 429 and this Retry-After (seconds) while set. */
+    usageRetryAfter: null as string | null,
   };
   const reset = (ms: number) => new Date(NOW + ms).toISOString();
   const claudeUsage = () => ({
@@ -104,6 +107,8 @@ function fixture() {
   const apiCall = async (body: Record<string, unknown>) => {
     const url = String(body.url);
     if (url === USAGE) {
+      if (hub.usageRetryAfter !== null)
+        return { status_code: 429, header: { 'Retry-After': [hub.usageRetryAfter] }, body: {} };
       const body = claudeUsage();
       const gate = hub.usageGate;
       if (gate) {
@@ -412,7 +417,10 @@ describe('server-owned reset claims', () => {
     await f.collect();
     const account = f.account('claude');
     f.hub.claude.atLimit = false;
+    // The held reading is no longer current, so the claim's check reads the account once.
+    f.advance(STALE_MS + 1);
     const response = await f.claim(claudeBody(account.id));
+    expect(f.posts(USAGE)).toHaveLength(1);
     expect(response.status).toBe(409);
     expect(await response.json()).toMatchObject({
       stage: 'eligibility',
@@ -420,6 +428,90 @@ describe('server-owned reset claims', () => {
     });
     expect(f.posts(CLAIM)).toHaveLength(0);
     expect((await (await f.send('/v1/resets/events')).json()).events).toEqual([]);
+  });
+
+  test('a claim is checked against the grants the collector holds: no usage read before it', async () => {
+    const f = fixture();
+    await f.collect();
+    const account = f.account('claude');
+    const result = await (await f.claim(claudeBody(account.id))).json();
+    expect(result.outcome).toBe('reset');
+    const order = f.hub.calls.map((call) => String(call.body?.url ?? call.path));
+    // The only usage read is the one after the claim, which shows what it gave back.
+    expect(f.posts(USAGE)).toHaveLength(1);
+    expect(order.indexOf(USAGE)).toBeGreaterThan(order.indexOf(CLAIM));
+  });
+
+  test('the dialog gets the held grants, and one recorded read once they are not current', async () => {
+    const f = fixture();
+    await f.collect();
+    const account = f.account('claude');
+    const held = await f.send(`/v1/resets/grants?accountId=${encodeURIComponent(account.id)}`);
+    expect(held.status).toBe(200);
+    expect(await held.json()).toMatchObject({
+      observedAtMs: NOW,
+      status: { eligible: true, atLimit: true, grants: [{ id: 'grant-fable', resetsLeft: 1 }] },
+    });
+    expect(f.posts(USAGE)).toHaveLength(0);
+    f.advance(STALE_MS + 1);
+    f.hub.claude.left = 0;
+    const read = await (
+      await f.send(`/v1/resets/grants?accountId=${encodeURIComponent(account.id)}`)
+    ).json();
+    expect(f.posts(USAGE)).toHaveLength(1);
+    expect(read.observedAtMs).toBe(NOW + STALE_MS + 1);
+    expect(read.status.grants[0].resetsLeft).toBe(0);
+    // The read went through the collector, so the account's own reading shows it too.
+    expect(f.collector.resets.get(account.id)?.available).toBe(0);
+    // A Codex account holds no grants; an unknown one is not found.
+    const codex = f.account('codex');
+    expect(
+      (await f.send(`/v1/resets/grants?accountId=${encodeURIComponent(codex.id)}`)).status
+    ).toBe(400);
+    expect((await f.send('/v1/resets/grants?accountId=nobody')).status).toBe(404);
+    expect((await f.send('/v1/resets/grants')).status).toBe(400);
+  });
+
+  test("a 429's Retry-After holds the account: no read until then, and no claim is sent", async () => {
+    const f = fixture();
+    await f.collect();
+    const account = f.account('claude');
+    f.hub.usageRetryAfter = '600';
+    f.advance(STALE_MS + 1);
+    const limitedAt = NOW + STALE_MS + 1;
+    const refused = await f.claim(claudeBody(account.id));
+    expect(refused.status).toBe(502);
+    expect(await refused.json()).toMatchObject({
+      stage: 'status',
+      reason: 'rate_limited',
+      retryAtMs: String(limitedAt + 600_000),
+    });
+    expect(f.posts(USAGE)).toHaveLength(1);
+    expect(f.posts(CLAIM)).toHaveLength(0);
+    expect((await (await f.send('/v1/resets/events')).json()).events).toEqual([]);
+
+    // Until then nothing reads it: not another claim, a targeted refresh or a collection.
+    f.advance(MANUAL_REFRESH_INTERVAL_MS);
+    expect((await f.claim(claudeBody(account.id, 'request-2'))).status).toBe(502);
+    const refresh = await (
+      await f.send('/v1/refresh', { method: 'POST', body: { accountId: account.id } })
+    ).json();
+    expect(refresh).toEqual({ refreshed: false, retryAtMs: limitedAt + 600_000 });
+    await f.collector.refresh();
+    expect(f.posts(USAGE)).toHaveLength(1);
+    // The Codex account on the same hub is still read.
+    expect(f.posts(CODEX_USAGE_URL)).toHaveLength(1);
+    const pools = await (await f.send('/v1/pools?window=weekly')).json();
+    expect(pools.issues).toContainEqual(
+      expect.objectContaining({ provider: 'claude', code: 'quota-unavailable' })
+    );
+
+    // Once the wait is over, the next claim reads it and goes ahead.
+    f.hub.usageRetryAfter = null;
+    f.advance(600_000);
+    const result = await (await f.claim(claudeBody(account.id, 'request-3'))).json();
+    expect(result.outcome).toBe('reset');
+    expect(f.posts(CLAIM)).toHaveLength(1);
   });
 
   test('one claim per account at a time', async () => {
@@ -601,4 +693,19 @@ describe('server-owned reset claims', () => {
     expect(f.posts(CLAIM)).toHaveLength(1);
     expect(f.store.resetEventByRequestId('request-1')?.outcome).toBe('unknown');
   });
+});
+
+test('Retry-After is read as seconds or as a date, and only from a 429', () => {
+  const answer = (status: number, value?: string) => ({
+    status_code: status,
+    header: value === undefined ? {} : { 'Retry-After': [value] },
+  });
+  expect(retryAfterMs(answer(429, '30'), NOW)).toBe(30_000);
+  expect(retryAfterMs({ status_code: 429, header: { 'retry-after': '7' } }, NOW)).toBe(7_000);
+  expect(retryAfterMs(answer(429, new Date(NOW + 5_000).toUTCString()), NOW)).toBe(5_000);
+  expect(retryAfterMs(answer(429, new Date(NOW - 5_000).toUTCString()), NOW)).toBeNull();
+  expect(retryAfterMs(answer(429), NOW)).toBeNull();
+  expect(retryAfterMs(answer(429, 'soon'), NOW)).toBeNull();
+  expect(retryAfterMs(answer(503, '30'), NOW)).toBeNull();
+  expect(retryAfterMs(null, NOW)).toBeNull();
 });

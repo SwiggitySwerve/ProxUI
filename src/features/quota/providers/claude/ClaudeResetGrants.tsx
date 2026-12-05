@@ -209,12 +209,12 @@ export function useClaudeResetGrants(
         onConfirm: () => spend(pickedId),
       });
     if (server && !pending) {
-      // The one live hub read of a served account: the grants, with the ids a claim sends.
+      // The grants, with the ids a claim sends, as the history server holds them: no hub read.
       lock.current = true;
       setBusy(true);
       setMessage('');
       scope
-        .read(authIndex)
+        .serverRead(authIndex)
         .then(
           (live) => {
             if (!current()) return;

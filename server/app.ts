@@ -249,8 +249,8 @@ export function createHandler({
           }
         }
         if (accountId !== undefined) {
-          // Held back by the per-account floor? Asked before the read, which stamps its own attempt:
-          // a read that ran and failed is a failure, not "next read at".
+          // Held back by the per-account floor or a 429's Retry-After? Asked before the read, which
+          // stamps its own attempt: a read that ran and failed is a failure, not "next read at".
           const floorUntil = collector.accountRetryAtMs?.(accountId) ?? null;
           let refreshed = false;
           try {
@@ -278,6 +278,20 @@ export function createHandler({
           if (error instanceof ResetClaimRefusal) return json(error.detail, error.httpStatus);
           console.error('Reset claim failed');
           return json({ error: 'Reset claim failed' }, 500);
+        }
+      })();
+    }
+    if (claims && url.pathname === '/v1/resets/grants' && request.method === 'GET') {
+      return (async () => {
+        const ids = url.searchParams.getAll('accountId');
+        if (ids.length !== 1 || !ids[0].trim() || ids[0].length > 512)
+          return json({ error: 'Invalid accountId' }, 400);
+        try {
+          return json(await claims.grants(ids[0]));
+        } catch (error) {
+          if (error instanceof ResetClaimRefusal) return json(error.detail, error.httpStatus);
+          console.error('Reset grant read failed');
+          return json({ error: 'Reset grant read failed' }, 500);
         }
       })();
     }

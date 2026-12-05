@@ -63,10 +63,14 @@ import { normalizeCodexResetCreditsPayload } from '../../src/utils/quota/resetCr
 import {
   ANTHROPIC_API_ORIGIN,
   ANTHROPIC_RESET_GRANT_STATUS_PATH,
+  parseAnthropicResetGrantStatus,
+  type AnthropicResetGrantStatus,
 } from '../../src/services/api/claudeResetGrants';
 import {
   EXHAUSTED_POLL_INTERVAL_MS,
+  EXHAUSTED_STALE_MS,
   MANUAL_REFRESH_INTERVAL_MS,
+  STALE_MS,
   REFRESH_INTERVAL_MS,
   QUOTA_PROVIDERS,
   exhaustedReadAtMs,
@@ -444,6 +448,21 @@ function failureDetail(response: unknown): string {
   return `${status} retry-after=${seconds} headers=${names.join(',') || 'none'}`;
 }
 
+/**
+ * How long a 429 asks the caller to wait (its Retry-After, in seconds or as a date), in ms; null
+ * for any other answer or one without a readable Retry-After.
+ */
+export function retryAfterMs(response: unknown, nowMs: number): number | null {
+  if (!isRecord(response) || response.status_code !== 429 || !isRecord(response.header)) return null;
+  const value = Object.entries(response.header).find(
+    ([name]) => name.toLowerCase() === 'retry-after'
+  )?.[1];
+  const text = String(Array.isArray(value) ? value[0] : (value ?? '')).trim();
+  if (/^\d{1,6}$/.test(text)) return Number(text) * 1000;
+  const date = /[a-z]/i.test(text) ? Date.parse(text) : NaN;
+  return Number.isFinite(date) && date > nowMs ? date - nowMs : null;
+}
+
 /** Enumerates each instance once, then collects supported read-only quota observations. */
 export class QuotaCollector {
   private collectionSources: readonly CollectionSource[] = [];
@@ -484,6 +503,13 @@ export class QuotaCollector {
   /** Reset claims in progress, so a full collection starts only after them like after a poll. */
   private readonly claimFlights = new Set<Promise<unknown>>();
   private readonly latestResets = new Map<string, AccountResets>();
+  /** Claude's reset grants (the usage reply's `cedar_ember` block) from each account's last read. */
+  private readonly latestGrantStatus = new Map<string, AnthropicResetGrantStatus>();
+  /**
+   * Accounts whose usage read was answered 429 with a Retry-After: nothing reads them again before
+   * that time, neither a collection, a targeted refresh nor a reset claim's check.
+   */
+  private readonly rateLimitedUntil = new Map<string, number>();
   private readonly resetCreditAttempts = new Map<string, number>();
   /**
    * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
@@ -677,9 +703,27 @@ export class QuotaCollector {
     // A read in flight is not a floor: its caller gets that read's own result.
     if (!account || this.accountFlights.has(account.id)) return null;
     const last = this.accountAttempts.get(account.id);
-    return last !== undefined && last + ACCOUNT_REFRESH_FLOOR_MS > this.now()
-      ? last + ACCOUNT_REFRESH_FLOOR_MS
-      : null;
+    const floor = last === undefined ? -Infinity : last + ACCOUNT_REFRESH_FLOOR_MS;
+    const retryAt = Math.max(floor, this.rateLimitedUntil.get(account.id) ?? -Infinity);
+    return retryAt > this.now() ? retryAt : null;
+  }
+
+  /** Until when the provider asked not to read this account (a 429's Retry-After); null if not. */
+  rateLimitedUntilMs(accountId: string): number | null {
+    const until = this.rateLimitedUntil.get(accountId);
+    return until !== undefined && until > this.now() ? until : null;
+  }
+
+  /**
+   * The account's Claude reset grants from its last read, while that read is current (as the
+   * dashboard counts it: `STALE_MS`, or `EXHAUSTED_STALE_MS` while it is read every 30 minutes).
+   */
+  grantStatus(accountId: string): { status: AnthropicResetGrantStatus; observedAtMs: number } | null {
+    const status = this.latestGrantStatus.get(accountId);
+    const observedAtMs = this.latestReadingAt.get(accountId);
+    if (!status || observedAtMs === undefined) return null;
+    const currentMs = this.exhaustedPolls.has(accountId) ? EXHAUSTED_STALE_MS : STALE_MS;
+    return this.now() - observedAtMs <= currentMs ? { status, observedAtMs } : null;
   }
   get sources(): QuotaSourceView[] | undefined {
     if (this.revision === undefined) return undefined;
@@ -843,6 +887,8 @@ export class QuotaCollector {
       this.latestReadingAt.delete(id);
       this.latestDiscoveredPlanLabels.delete(id);
       this.latestResets.delete(id);
+      this.latestGrantStatus.delete(id);
+      this.rateLimitedUntil.delete(id);
       this.resetCreditAttempts.delete(id);
       this.latestResetCredits.delete(id);
       this.exhaustedPolls.delete(id);
@@ -1003,6 +1049,12 @@ export class QuotaCollector {
     const live = this.liveAccount(accountId);
     if (!live) return Promise.resolve(false);
     const { stored, source } = live;
+    if (this.rateLimitedUntilMs(accountId) !== null) {
+      // The provider asked to wait: a claim's read is left to the first collection after that.
+      const exhausted = options.force ? this.exhaustedPolls.get(accountId) : undefined;
+      if (exhausted) exhausted.readNext = true;
+      return Promise.resolve(false);
+    }
     const last = this.accountAttempts.get(accountId);
     if (!options.force && last !== undefined && this.now() - last < ACCOUNT_REFRESH_FLOOR_MS)
       return Promise.resolve(false);
@@ -1532,6 +1584,8 @@ export class QuotaCollector {
         console.error(`Quota request failed: ${account.provider} ${failureDetail(upstream)}`);
         this.addIssue(source, account.provider, 'quota-unavailable');
         this.store.markAccountError(account.id, this.now());
+        const waitMs = retryAfterMs(upstream, this.now());
+        if (waitMs !== null) this.rateLimitedUntil.set(account.id, this.now() + waitMs);
         const exhausted = this.exhaustedPolls.get(account.id);
         if (exhausted) {
           exhausted.checkAtMs = this.now() + EXHAUSTED_POLL_INTERVAL_MS;
@@ -1573,6 +1627,12 @@ export class QuotaCollector {
             extra.spendLimitReached !== true &&
             (extra.utilization ?? 0) < 100;
           if (!extraOpen) resumeAtMs = exhaustedReadAtMs(samples, this.now());
+          const payload = parseClaudeUsagePayload(usageBody);
+          const grants = isRecord(payload)
+            ? parseAnthropicResetGrantStatus(payload.cedar_ember)
+            : null;
+          if (grants) this.latestGrantStatus.set(account.id, grants);
+          else this.latestGrantStatus.delete(account.id);
           if (snapshot) {
             this.latestBalances.set(account.id, {
               extraUsage: snapshot.extraUsage,
@@ -1882,6 +1942,11 @@ export class QuotaCollector {
     for (const result of inventories) {
       if (result.status === 'rejected') throw new Error('Quota inventory persistence failed');
       for (const entry of result.value) {
+        if (this.rateLimitedUntilMs(entry.account.id) !== null) {
+          // The provider asked to wait (429 Retry-After): the issue stays raised until then.
+          this.addIssue(entry.source, entry.account.provider, 'quota-unavailable');
+          continue;
+        }
         const exhausted = this.exhaustedPolls.get(entry.account.id);
         if (
           exhausted &&

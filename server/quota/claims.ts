@@ -12,7 +12,7 @@ import {
   anthropicResetGrantClaimBlocker,
   claimClaudeResetGrant,
   readClaudeOrganization,
-  readClaudeResetGrants,
+  type AnthropicResetGrantStatus,
 } from '../../src/services/api/claudeResetGrants';
 import { RETRY_WINDOW_MS } from '../../src/features/quota/providers/claude/resetGrantOperations';
 import {
@@ -103,7 +103,14 @@ export class ResetClaims {
   private readonly store: QuotaStore;
   private readonly collector: Pick<
     QuotaCollector,
-    'withManagedAccount' | 'refreshAccount' | 'reading' | 'windows' | 'resets' | 'billing'
+    | 'withManagedAccount'
+    | 'refreshAccount'
+    | 'reading'
+    | 'windows'
+    | 'resets'
+    | 'billing'
+    | 'grantStatus'
+    | 'rateLimitedUntilMs'
   >;
   private readonly now: () => number;
 
@@ -166,12 +173,17 @@ export class ResetClaims {
       throw new ResetClaimRefusal(409, { error: 'Another claim for this account is in progress' });
     this.flights.add(resettable.id);
     try {
+      // A new Claude claim is checked against the account's grants; a retry was checked before.
+      const grants =
+        resettable.provider === 'claude' && !existing
+          ? (await this.currentGrants(resettable.id)).status
+          : null;
       const before = existing?.before ?? this.collector.reading(resettable.id);
       let sent: Sent | null;
       try {
         sent = await this.collector.withManagedAccount(resettable.id, (managed) =>
           resettable.provider === 'claude'
-            ? this.sendClaude(managed, resettable, request, existing, before)
+            ? this.sendClaude(managed, resettable, request, existing, before, grants)
             : this.sendCodex(managed, resettable, request, existing, before)
         );
       } catch (error) {
@@ -183,6 +195,39 @@ export class ResetClaims {
     } finally {
       this.flights.delete(resettable.id);
     }
+  }
+
+  /**
+   * A live, enabled Claude account's reset grants, for the claim dialog (`GET /v1/resets/grants`)
+   * and a claim's check. Anthropic answers usage reads close together with 429, so this is the
+   * collector's last reading while it is current, and otherwise one read through the collector,
+   * which records it and honors a Retry-After; never a read of its own.
+   */
+  async grants(accountId: string) {
+    const account = this.store
+      .listAccounts()
+      .find((entry) => entry.id === accountId || entry.sourceAccountId === accountId);
+    if (!account || account.disabled || account.retired)
+      throw new ResetClaimRefusal(404, { error: 'Unknown account' });
+    if (account.provider !== 'claude')
+      throw new ResetClaimRefusal(400, { error: 'Only Claude accounts hold reset grants' });
+    return this.currentGrants(account.id);
+  }
+
+  private async currentGrants(accountId: string) {
+    const held = this.collector.grantStatus(accountId);
+    if (held) return held;
+    if (this.collector.rateLimitedUntilMs(accountId) === null)
+      await this.collector.refreshAccount(accountId).catch(() => false);
+    const read = this.collector.grantStatus(accountId);
+    if (read) return read;
+    const retryAtMs = this.collector.rateLimitedUntilMs(accountId);
+    throw new ResetClaimRefusal(502, {
+      error: 'Reset claim preflight failed',
+      stage: 'status',
+      reason: retryAtMs === null ? 'request_failed' : 'rate_limited',
+      ...(retryAtMs === null ? {} : { retryAtMs: String(retryAtMs) }),
+    });
   }
 
   /** Newest first. Names and emails only when `reveal`, like `/v1/pools`. */
@@ -291,7 +336,9 @@ export class ResetClaims {
     account: ResettableAccount,
     request: ResetClaimRequest,
     existing: ResetEvent | null,
-    before: ResetReading | null
+    before: ResetReading | null,
+    /** The account's current grants (`currentGrants`); null for a retry. */
+    status: AnthropicResetGrantStatus | null
   ): Promise<Sent> {
     const grantId = request.grantId!;
     const preflight = (stage: string, error: unknown) =>
@@ -318,12 +365,7 @@ export class ResetClaims {
       });
     let event = existing;
     if (!event) {
-      let status: Awaited<ReturnType<typeof readClaudeResetGrants>>;
-      try {
-        status = await readClaudeResetGrants(managed.authIndex, managed.api);
-      } catch (error) {
-        throw preflight('status', error);
-      }
+      if (!status) throw preflight('status', null);
       const reason = anthropicResetGrantClaimBlocker(status, grantId, this.now());
       if (reason)
         throw new ResetClaimRefusal(409, {

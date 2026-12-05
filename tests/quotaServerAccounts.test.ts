@@ -674,12 +674,13 @@ describe('held resets of a served Claude account', () => {
 describe('no hub auto-poll for a served account', () => {
   const read = (path: string) => readFileSync(path, 'utf8');
 
-  test('the grant read on mount is skipped in server mode, and made when the dialog opens', () => {
+  test('the grant read on mount is skipped in server mode; the dialog asks the server', () => {
     const source = read('src/features/quota/providers/claude/ClaudeResetGrants.tsx');
     // The mount effect returns before scheduling the hub read in server mode...
     expect(source).toMatch(/if \(serverMode \|\| !routingKnown \|\| !enabled \|\| disabled/);
-    // ...and the one live read is made by the confirm action, before the chooser opens.
-    expect(source).toMatch(/if \(server && !pending\) \{[\s\S]*scope\s*\.read\(authIndex\)/);
+    // ...and the confirm action reads the grants the history server holds, not the hub's.
+    expect(source).toMatch(/if \(server && !pending\) \{[\s\S]*scope\s*\.serverRead\(authIndex\)/);
+    expect(source).not.toMatch(/if \(server && !pending\) \{[^}]*scope\s*\.read\(authIndex\)/);
   });
 
   test('Auth Files, the Quota page and the pool reset row hand the served account to the hook', () => {
