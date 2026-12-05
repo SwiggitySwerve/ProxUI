@@ -16,7 +16,14 @@ import type {
   PoolWindow,
   QuotaPool,
 } from '../../src/domain/quotaPool/types';
-import { DAY_MS, HOUR_MS, MIN_RATE_SPAN_MS, REFRESH_INTERVAL_MS, STALE_MS } from './types';
+import {
+  DAY_MS,
+  EXHAUSTED_STALE_MS,
+  HOUR_MS,
+  MIN_RATE_SPAN_MS,
+  REFRESH_INTERVAL_MS,
+  STALE_MS,
+} from './types';
 import { planAt, planWeight, POINTS_PER_UNIT } from './plans';
 import {
   QUOTA_PROVIDERS,
@@ -47,6 +54,8 @@ export interface CollectionState {
    * without it, the samples given are searched.
    */
   weeklyOnly?: ReadonlySet<string>;
+  /** Accounts the collector reads every 30 minutes (`QuotaCollector.exhausted`). */
+  exhausted?: ReadonlySet<string>;
   resets?: ReadonlyMap<string, AccountResets>;
   windows?: ReadonlyMap<string, readonly AccountQuotaWindow[]>;
   discovery?: DiscoveryState;
@@ -65,21 +74,55 @@ function latestIndex(samples: QuotaSample[], atMs: number): number {
 }
 
 /**
+ * How long the reading at `index` stays current at `atMs`. An account's newest reading gets
+ * `newestMs`: longer only while the collector holds the account quiet. An earlier reading at 0%
+ * held until its reset (a fully used account was read every 30 minutes); any other, `STALE_MS`.
+ */
+function currentForMs(samples: QuotaSample[], index: number, atMs: number, newestMs: number) {
+  if (index === samples.length - 1) return newestMs;
+  const { remainingPercent, resetAtMs } = samples[index];
+  return remainingPercent === 0 && (resetAtMs === null || resetAtMs > atMs)
+    ? EXHAUSTED_STALE_MS
+    : STALE_MS;
+}
+
+/**
+ * Two readings of one cycle with the same balance, no further apart than a fully used account's
+ * checks: nothing was used between them, so the interval is measured even past `STALE_MS`.
+ */
+function unchanged(before: QuotaSample, after: QuotaSample): boolean {
+  return (
+    before.remainingPercent !== null &&
+    before.remainingPercent === after.remainingPercent &&
+    after.observedAtMs - before.observedAtMs <= EXHAUSTED_STALE_MS &&
+    (before.resetAtMs === null
+      ? after.resetAtMs === null
+      : after.resetAtMs !== null &&
+        sameResetCycle(before.resetAtMs, after.resetAtMs) &&
+        before.resetAtMs > after.observedAtMs)
+  );
+}
+
+/**
  * Only measured intervals count. Gaps and resets never become fabricated consumption. With
  * `weights` (each sample's plan weight, by index), rates are in points, and an interval across a
- * plan change is skipped: the step is the new plan's scale, not consumption.
+ * plan change is skipped: the step is the new plan's scale, not consumption. `newestMs`: how long
+ * the account's newest reading stays current (`currentForMs`).
  */
 export function measuredRates(
   samples: QuotaSample[],
   atMs: number,
   hours: number,
-  weights?: readonly number[]
+  weights?: readonly number[],
+  newestMs = STALE_MS
 ): Rates {
   const end = latestIndex(samples, atMs);
+  const next = samples[end + 1];
   if (
     end < 1 ||
     samples[end].remainingPercent === null ||
-    atMs - samples[end].observedAtMs > STALE_MS
+    (atMs - samples[end].observedAtMs > currentForMs(samples, end, atMs, newestMs) &&
+      !(next && unchanged(samples[end], next)))
   )
     return { burn: null, drain: null };
   let burn = 0;
@@ -93,7 +136,7 @@ export function measuredRates(
     if (previous.observedAtMs < since) break;
     if (current.remainingPercent === null || previous.remainingPercent === null) continue;
     const elapsed = current.observedAtMs - previous.observedAtMs;
-    if (elapsed <= 0 || elapsed > STALE_MS) continue;
+    if (elapsed <= 0 || (elapsed > STALE_MS && !unchanged(previous, current))) continue;
     const weight = weights?.[i] ?? 1;
     if (weights && weights[i - 1] !== weight) continue;
     const delta = (previous.remainingPercent - current.remainingPercent) * weight;
@@ -118,10 +161,17 @@ export function measuredRates(
 
 function currentSample(
   samples: QuotaSample[],
-  atMs: number
+  atMs: number,
+  newestMs = STALE_MS
 ): (QuotaSample & { remainingPercent: number }) | undefined {
-  const sample = samples[latestIndex(samples, atMs)];
-  if (!sample || sample.remainingPercent === null || atMs - sample.observedAtMs > STALE_MS) return;
+  const index = latestIndex(samples, atMs);
+  const sample = samples[index];
+  if (
+    !sample ||
+    sample.remainingPercent === null ||
+    atMs - sample.observedAtMs > currentForMs(samples, index, atMs, newestMs)
+  )
+    return;
   if (sample.resetAtMs !== null && sample.resetAtMs <= atMs) return;
   return { ...sample, remainingPercent: sample.remainingPercent };
 }
@@ -149,10 +199,11 @@ function recordedPoints(
   samples: QuotaSample[],
   weights: readonly number[],
   atMs: number,
-  failing = false
+  failing = false,
+  newestMs = STALE_MS
 ): number | null {
   const index = latestIndex(samples, atMs);
-  const current = currentSample(samples, atMs);
+  const current = currentSample(samples, atMs, newestMs);
   if (current) return current.remainingPercent * weights[index];
   const before = samples[index];
   const after = samples[index + 1];
@@ -257,7 +308,8 @@ function accountHistories(
   accounts: StoredAccount[],
   samples: QuotaSample[],
   weightOf: AccountWeight,
-  lookbackHours: number
+  lookbackHours: number,
+  exhausted: ReadonlySet<string>
 ) {
   // Percent of one account's window times the plan weight in force when it was read gives pool
   // points, so a plan change rescales readings from then on, never the ones before it.
@@ -276,13 +328,15 @@ function accountHistories(
       history.map((sample) => weightOf(byId.get(id)!, sample.observedAtMs).multiplier)
     );
   }
+  /** How long an account's newest reading stays current: longer while it is read every 30 min. */
+  const staleMs = (id: string) => (exhausted.has(id) ? EXHAUSTED_STALE_MS : STALE_MS);
   /** The recorded balance at `atMs`, in points. */
   const recorded = (id: string, atMs: number, failing = false) =>
-    recordedPoints(histories.get(id)!, weights.get(id)!, atMs, failing);
+    recordedPoints(histories.get(id)!, weights.get(id)!, atMs, failing, staleMs(id));
   /** Burn and drain in points per hour, measured up to `atMs`. */
   const rates = (id: string, atMs: number) =>
-    measuredRates(histories.get(id)!, atMs, lookbackHours, weights.get(id));
-  return { scale, recorded, rates, histories };
+    measuredRates(histories.get(id)!, atMs, lookbackHours, weights.get(id), staleMs(id));
+  return { scale, recorded, rates, histories, staleMs };
 }
 
 function lastReadingAt(history: readonly QuotaSample[]): number {
@@ -354,15 +408,26 @@ function recordedHistory(
     );
     times.push(...new Set([fromMs, ...resets.sort((a, b) => a - b), end]));
   }
+  // A gap over which every account that had reported kept its balance is no outage: fully used
+  // accounts are read every 30 minutes.
+  const outage = (from: number, to: number) =>
+    to - from > STALE_MS &&
+    (to - from > EXHAUSTED_STALE_MS ||
+      active.some((a) => {
+        const history = histories.get(a.id)!;
+        const index = latestIndex(history, from);
+        const next = history[index + 1];
+        return index >= 0 && !(next && unchanged(history[index], next));
+      }));
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {
     for (let i = times.length - 1; i > 0; i--) {
-      if (times[i] - times[i - 1] > STALE_MS) times.splice(i, 0, times[i] - 1);
+      if (outage(times[i - 1], times[i])) times.splice(i, 0, times[i] - 1);
     }
   }
   return times.map((at, index): PoolPoint => {
-    const held = index > 0 && at - times[index - 1] > STALE_MS;
+    const held = index > 0 && outage(times[index - 1], at);
     const time = held ? times[index - 1] : at;
     // An account joins the pool at its first stored sample. Before that it was not a member,
     // so adding an account does not turn the pool's earlier history unknown. A disabled account
@@ -405,6 +470,7 @@ function buildPool(
   toMs: number,
   inventoryFailed: boolean,
   weeklyOnly: ReadonlySet<string>,
+  exhausted: ReadonlySet<string>,
   weightOf: AccountWeight,
   noMappedWindow: boolean,
   displayName?: string
@@ -413,8 +479,8 @@ function buildPool(
   const accounts = source
     .filter((a) => a.provider === provider && !a.retired)
     .sort((a, b) => a.id.localeCompare(b.id));
-  const pointHistories = accountHistories(accounts, samples, weightOf, lookbackHours);
-  const { scale, rates: pointRates, histories } = pointHistories;
+  const pointHistories = accountHistories(accounts, samples, weightOf, lookbackHours, exhausted);
+  const { scale, rates: pointRates, histories, staleMs: staleAfter } = pointHistories;
   // Ultra accounts answered without a five-hour window: Anthropic removed that limit for verified
   // Ultra accounts on 2026-10-30. A successful answer is proof; a failed poll writes no sample.
   // Codex accounts are decided by the provider's own answer, not the plan: its latest successful
@@ -442,7 +508,8 @@ function buildPool(
   const accountViews: PoolAccount[] = accounts.map((account, index) => {
     const history = histories.get(account.id)!;
     const latest = history[latestIndex(history, nowMs)];
-    const sample = currentSample(history, nowMs);
+    const staleMs = staleAfter(account.id);
+    const sample = currentSample(history, nowMs, staleMs);
     const status: PoolAccount['status'] = account.disabled
       ? 'disabled'
       : noMappedWindow
@@ -451,7 +518,7 @@ function buildPool(
           account.lastErrorAtMs !== null &&
             (!latest ||
               (account.lastErrorAtMs >= latest.observedAtMs &&
-                nowMs - latest.observedAtMs > STALE_MS))
+                nowMs - latest.observedAtMs > staleMs))
           ? // Still listed but its polls fail (e.g. needs re-auth): its last successful answer
             // still proves it has no limit in this window.
             nowMs - account.lastSeenAtMs <= STALE_MS &&
@@ -460,7 +527,7 @@ function buildPool(
             ? 'no-limit'
             : 'error'
           : nowMs - account.lastSeenAtMs > STALE_MS ||
-              (latest && nowMs - latest.observedAtMs > STALE_MS)
+              (latest && nowMs - latest.observedAtMs > staleMs)
             ? 'stale'
             : latest?.remainingPercent === null && lacksFiveHourLimit(account)
               ? 'no-limit'
@@ -660,6 +727,7 @@ export function buildDashboard(
     billing,
     discovery,
     weeklyOnly: suppliedWeeklyOnly,
+    exhausted: suppliedExhausted,
     ...state
   } = collection;
   const scopes = new Map<string, QuotaSourceView>();
@@ -686,6 +754,7 @@ export function buildDashboard(
   const accountPlans = new Map(accounts.map((account) => [account.id, account.plan]));
   // From every window's samples (not `filtered`): the weekly view flags these accounts too.
   const weeklyOnly = suppliedWeeklyOnly ?? weeklyOnlyAccountIds(samples, options.nowMs);
+  const exhausted = suppliedExhausted ?? new Set<string>();
   // Pools only for the providers a source is collected for. Where that is unknown (legacy history,
   // an instance no longer configured): Claude and Codex, and Antigravity once it has accounts.
   // Stored Antigravity history also stays visible if its source is still in the manifest even
@@ -733,6 +802,7 @@ export function buildDashboard(
                 issue.code === 'inventory-unavailable'
             ),
           weeklyOnly,
+          exhausted,
           weightOf,
           generic !== undefined && profileWindowId(generic.profile, options.window) === null,
           generic?.displayName
@@ -791,7 +861,7 @@ export function buildDashboard(
       options,
       fromMs,
       toMs,
-      accountHistories(active, filtered, weightOf, options.lookbackHours),
+      accountHistories(active, filtered, weightOf, options.lookbackHours, exhausted),
       times
     );
   };

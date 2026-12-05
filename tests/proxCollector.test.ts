@@ -4,7 +4,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { QuotaCollector } from '../server/quota/collector';
 import { QuotaStore } from '../server/quota/store';
-import { MANUAL_REFRESH_INTERVAL_MS, REFRESH_INTERVAL_MS } from '../server/quota/types';
+import {
+  EXHAUSTED_POLL_INTERVAL_MS,
+  MANUAL_REFRESH_INTERVAL_MS,
+  REFRESH_INTERVAL_MS,
+} from '../server/quota/types';
 import type { PoolProviderId } from '../src/domain/quotaPool/types';
 import {
   CLAUDE_PROFILE_URL,
@@ -683,5 +687,113 @@ describe('QuotaCollector', () => {
     advance(30 * 60_000 - MANUAL_REFRESH_INTERVAL_MS);
     await collector.refresh();
     expect(profileCalls()).toHaveLength(2);
+  });
+
+  test('reads a fully used account every 30 minutes until its window resets', async () => {
+    let weekly: { utilization: number; resets_at: string } = {
+      utilization: 100,
+      resets_at: new Date(RESET).toISOString(),
+    };
+    let failing = false;
+    const { collector, store, calls, advance } = harness((request) => {
+      if (!request.body || request.provider !== 'claude' || request.body.url === CLAUDE_PROFILE_URL)
+        return respond(request);
+      if (failing) return Response.json({ status_code: 429, body: 'synthetic rate limit' });
+      return Response.json({
+        status_code: 200,
+        body: JSON.stringify({ ...claudeBody, seven_day: weekly }),
+      });
+    });
+    const reads = (url: string) => calls.filter((c) => String(c.body?.url).startsWith(url)).length;
+    let at = NOW;
+    const tick = async (count = 1) => {
+      for (let i = 0; i < count; i++) {
+        advance(REFRESH_INTERVAL_MS);
+        at += REFRESH_INTERVAL_MS;
+        await collector.refresh();
+      }
+    };
+    const ticksPerCheck = EXHAUSTED_POLL_INTERVAL_MS / REFRESH_INTERVAL_MS;
+    await collector.refresh();
+    expect(reads(CLAUDE_USAGE_URL)).toBe(1);
+    // Out of weekly usage: no read until 30 minutes have passed; Codex keeps its 5-minute reads.
+    await tick(ticksPerCheck - 1);
+    expect(reads(CLAUDE_USAGE_URL)).toBe(1);
+    expect(reads(CODEX_USAGE_URL)).toBe(ticksPerCheck);
+    await tick();
+    expect(reads(CLAUDE_USAGE_URL)).toBe(2);
+    // A failed check keeps the account quiet: the next one is 30 minutes after it.
+    failing = true;
+    await tick(ticksPerCheck);
+    expect(reads(CLAUDE_USAGE_URL)).toBe(3);
+    const claude = store.listAccounts().find((account) => account.provider === 'claude')!;
+    expect(store.listAccounts().find((a) => a.id === claude.id)!.lastErrorAtMs).toBe(at);
+    await tick(ticksPerCheck - 1);
+    expect(reads(CLAUDE_USAGE_URL)).toBe(3);
+    // The weekly window resets before the next 30-minute check is due: read right after it.
+    failing = false;
+    const resetsAt = at + 3 * REFRESH_INTERVAL_MS + 120_000;
+    weekly = { utilization: 100, resets_at: new Date(resetsAt).toISOString() };
+    await tick();
+    expect(reads(CLAUDE_USAGE_URL)).toBe(4);
+    expect(collector.exhausted.has(claude.id)).toBe(true);
+    await tick(2);
+    expect(reads(CLAUDE_USAGE_URL)).toBe(4);
+    weekly = { utilization: 0, resets_at: new Date(RESET + 7 * 86_400_000).toISOString() };
+    await tick();
+    expect(reads(CLAUDE_USAGE_URL)).toBe(5);
+    expect(collector.exhausted.has(claude.id)).toBe(false);
+    await tick();
+    expect(reads(CLAUDE_USAGE_URL)).toBe(6);
+  });
+  test('a fully used account is read again when another of its windows resets', async () => {
+    let fiveHour: { utilization: number; resets_at: string } = {
+      utilization: 40,
+      resets_at: new Date(NOW + REFRESH_INTERVAL_MS + 60_000).toISOString(),
+    };
+    const { collector, calls, advance } = harness((request) => {
+      if (!request.body || request.provider !== 'claude' || request.body.url === CLAUDE_PROFILE_URL)
+        return respond(request);
+      const seven_day = { utilization: 100, resets_at: new Date(RESET).toISOString() };
+      return Response.json({
+        status_code: 200,
+        body: JSON.stringify({ ...claudeBody, seven_day, five_hour: fiveHour }),
+      });
+    });
+    const reads = () =>
+      calls.filter((c) => String(c.body?.url).startsWith(CLAUDE_USAGE_URL)).length;
+    await collector.refresh();
+    advance(REFRESH_INTERVAL_MS);
+    await collector.refresh();
+    expect(reads()).toBe(1);
+    // The five-hour window reset: one read shows it, and weekly at 0% keeps the account quiet.
+    fiveHour = { utilization: 0, resets_at: new Date(NOW + 6 * 3_600_000).toISOString() };
+    advance(REFRESH_INTERVAL_MS);
+    await collector.refresh();
+    expect(reads()).toBe(2);
+    advance(REFRESH_INTERVAL_MS);
+    await collector.refresh();
+    expect(reads()).toBe(2);
+  });
+  test('a window at 0% with no reset time is still checked every 30 minutes', async () => {
+    const { collector, calls, advance } = harness((request) => {
+      if (!request.body || request.provider !== 'claude' || request.body.url === CLAUDE_PROFILE_URL)
+        return respond(request);
+      return Response.json({
+        status_code: 200,
+        body: JSON.stringify({ ...claudeBody, five_hour: { utilization: 100 } }),
+      });
+    });
+    const reads = () =>
+      calls.filter((c) => String(c.body?.url).startsWith(CLAUDE_USAGE_URL)).length;
+    await collector.refresh();
+    for (let i = 0; i < EXHAUSTED_POLL_INTERVAL_MS / REFRESH_INTERVAL_MS - 1; i++) {
+      advance(REFRESH_INTERVAL_MS);
+      await collector.refresh();
+    }
+    expect(reads()).toBe(1);
+    advance(REFRESH_INTERVAL_MS);
+    await collector.refresh();
+    expect(reads()).toBe(2);
   });
 });

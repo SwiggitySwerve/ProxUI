@@ -65,9 +65,11 @@ import {
   ANTHROPIC_RESET_GRANT_STATUS_PATH,
 } from '../../src/services/api/claudeResetGrants';
 import {
+  EXHAUSTED_POLL_INTERVAL_MS,
   MANUAL_REFRESH_INTERVAL_MS,
   REFRESH_INTERVAL_MS,
   QUOTA_PROVIDERS,
+  exhaustedReadAtMs,
   type InventoryChange,
   type QuotaSample,
   type QuotaSourceView,
@@ -483,6 +485,17 @@ export class QuotaCollector {
   private readonly claimFlights = new Set<Promise<unknown>>();
   private readonly latestResets = new Map<string, AccountResets>();
   private readonly resetCreditAttempts = new Map<string, number>();
+  /**
+   * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
+   * its last read) unless `resumeAtMs`, when one of its windows resets, comes first. `failed`: that
+   * last read failed, so its issue stays raised while the account is skipped. `readNext`: a reset
+   * was claimed or the process restarted since, so the next collection reads it anyway; until a read
+   * says the account is still fully used, it keeps only the longer staleness.
+   */
+  private readonly exhaustedPolls = new Map<
+    string,
+    { resumeAtMs: number; checkAtMs: number; failed?: boolean; readNext?: boolean }
+  >();
   /** Codex credit expiries from the details endpoint, keyed by account, with the count they list. */
   private readonly latestResetCredits = new Map<string, { expiries: number[]; atMs: number }>();
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -556,6 +569,38 @@ export class QuotaCollector {
     this.now = options.now ?? Date.now;
     this.sleep = options.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
     this.nextRefresh = this.now();
+    this.restoreExhausted();
+  }
+
+  /**
+   * After a restart, fully used Claude accounts (from their newest stored reading) keep the longer
+   * staleness. The first collection still reads them: what is held only in memory (resets, extra
+   * usage) is empty until then, and only a live read can say whether extra usage is open.
+   */
+  private restoreExhausted(): void {
+    const claude = new Set(
+      this.store
+        .listAccounts()
+        .filter((account) => account.provider === 'claude' && !account.retired)
+        .map((account) => account.id)
+    );
+    const newest = new Map<string, QuotaSample[]>();
+    for (const sample of this.store.latestSamples()) {
+      if (claude.has(sample.accountId))
+        newest.set(sample.accountId, [...(newest.get(sample.accountId) ?? []), sample]);
+    }
+    for (const [accountId, samples] of newest) {
+      const observedAtMs = Math.max(...samples.map((sample) => sample.observedAtMs));
+      // Only one reading's samples: a window last read earlier says nothing about this one.
+      const reading = samples.filter((sample) => sample.observedAtMs === observedAtMs);
+      const resumeAtMs = exhaustedReadAtMs(reading, this.now());
+      if (resumeAtMs !== null)
+        this.exhaustedPolls.set(accountId, {
+          resumeAtMs,
+          checkAtMs: observedAtMs + EXHAUSTED_POLL_INTERVAL_MS,
+          readNext: true,
+        });
+    }
   }
 
   get revision(): string | undefined {
@@ -601,6 +646,10 @@ export class QuotaCollector {
   }
   get discoveredPlanLabels(): ReadonlyMap<string, string> {
     return this.latestDiscoveredPlanLabels;
+  }
+  /** Accounts read every 30 minutes because their last reading was fully used. */
+  get exhausted(): ReadonlySet<string> {
+    return new Set(this.exhaustedPolls.keys());
   }
   /** In memory only: refilled by the next successful reset reading. */
   get resets(): ReadonlyMap<string, AccountResets> {
@@ -796,6 +845,7 @@ export class QuotaCollector {
       this.latestResets.delete(id);
       this.resetCreditAttempts.delete(id);
       this.latestResetCredits.delete(id);
+      this.exhaustedPolls.delete(id);
       this.pollControllers.get(id)?.forEach((controller) => controller.abort());
       this.pollControllers.delete(id);
     }
@@ -989,6 +1039,11 @@ export class QuotaCollector {
     })().finally(() => {
       this.accountFlights.delete(accountId);
       this.accountControllers.delete(controller);
+      // Only a reset claim forces a read. A collection it waited on skipped the account; whatever
+      // its own read brought (the provider can lag), the next collection reads it again. The entry
+      // stays, so a failed read here keeps the longer staleness rather than showing an error.
+      const exhausted = options.force ? this.exhaustedPolls.get(accountId) : undefined;
+      if (exhausted) exhausted.readNext = true;
     });
     this.accountFlights.set(accountId, flight);
     return flight;
@@ -1477,6 +1532,11 @@ export class QuotaCollector {
         console.error(`Quota request failed: ${account.provider} ${failureDetail(upstream)}`);
         this.addIssue(source, account.provider, 'quota-unavailable');
         this.store.markAccountError(account.id, this.now());
+        const exhausted = this.exhaustedPolls.get(account.id);
+        if (exhausted) {
+          exhausted.checkAtMs = this.now() + EXHAUSTED_POLL_INTERVAL_MS;
+          exhausted.failed = true;
+        }
       }
       return false;
     }
@@ -1501,8 +1561,18 @@ export class QuotaCollector {
         this.latestReadingAt.set(account.id, this.now());
         const resets = readAccountResets(provider, usageBody, this.now());
         if (resets) this.latestResets.set(account.id, resets);
+        // Claude only, whose usage endpoint answers frequent reads with 429. Extra usage that can
+        // still be spent keeps the account in use, so it is read every 5 minutes.
+        let resumeAtMs: number | null = null;
         if (account.provider === 'claude') {
           const snapshot = normalizeClaudeUsageSnapshot(parseClaudeUsagePayload(usageBody));
+          const extra = snapshot?.extraUsage;
+          const extraOpen =
+            extra?.isEnabled === true &&
+            extra.userDisabled !== true &&
+            extra.spendLimitReached !== true &&
+            (extra.utilization ?? 0) < 100;
+          if (!extraOpen) resumeAtMs = exhaustedReadAtMs(samples, this.now());
           if (snapshot) {
             this.latestBalances.set(account.id, {
               extraUsage: snapshot.extraUsage,
@@ -1515,6 +1585,12 @@ export class QuotaCollector {
             normalizeCodexAccountCredits(parseCodexUsagePayload(usageBody)?.credits)
           );
         }
+        if (resumeAtMs === null) this.exhaustedPolls.delete(account.id);
+        else
+          this.exhaustedPolls.set(account.id, {
+            resumeAtMs,
+            checkAtMs: this.now() + EXHAUSTED_POLL_INTERVAL_MS,
+          });
       } catch {
         this.addIssue(source, account.provider, 'quota-unavailable');
         throw new Error('Quota sample persistence failed');
@@ -1802,9 +1878,23 @@ export class QuotaCollector {
       })
     );
     const accounts: (InventoryAccount & { source: CollectionSource; key: string })[] = [];
+    const nowMs = this.now();
     for (const result of inventories) {
       if (result.status === 'rejected') throw new Error('Quota inventory persistence failed');
-      accounts.push(...result.value);
+      for (const entry of result.value) {
+        const exhausted = this.exhaustedPolls.get(entry.account.id);
+        if (
+          exhausted &&
+          !exhausted.readNext &&
+          nowMs < exhausted.resumeAtMs &&
+          nowMs < exhausted.checkAtMs
+        ) {
+          // Its last read failed and none is due yet: the issue stays raised.
+          if (exhausted.failed) this.addIssue(entry.source, entry.account.provider, 'quota-unavailable');
+          continue;
+        }
+        accounts.push(entry);
+      }
     }
     const storedPlans = new Map(
       this.store.listAccounts().map((stored) => [stored.id, stored.planObservedAtMs ?? null])

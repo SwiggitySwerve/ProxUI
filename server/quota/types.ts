@@ -97,3 +97,24 @@ export const MIN_RATE_SPAN_MS = 10 * 60_000;
 export const REFRESH_INTERVAL_MS = 5 * 60_000;
 // Anthropic's usage endpoint answers bursts with 429; polls under 90 s apart failed 25% of the time.
 export const MANUAL_REFRESH_INTERVAL_MS = 4 * 60_000;
+/**
+ * A fully used account (`exhaustedReadAtMs`) is read this often instead: only a window reset or a
+ * claimed reset can raise it, and every needless read counts against the usage endpoint.
+ */
+export const EXHAUSTED_POLL_INTERVAL_MS = 30 * 60_000;
+/** How long a fully used account's newest reading stays current: one failed check is no error. */
+export const EXHAUSTED_STALE_MS = 2 * EXHAUSTED_POLL_INTERVAL_MS + STALE_MS;
+
+/**
+ * From one reading's samples (one per window): null unless a window is at 0% with its reset still
+ * ahead. Otherwise the account is fully used and is next read at the earliest reset still ahead of
+ * any of its windows (Infinity when none has one), since a reset changes what it shows.
+ */
+export function exhaustedReadAtMs(
+  samples: readonly Pick<QuotaSample, 'remainingPercent' | 'resetAtMs'>[],
+  atMs: number
+): number | null {
+  const ahead = samples.filter(({ resetAtMs }) => resetAtMs === null || resetAtMs > atMs);
+  if (!ahead.some(({ remainingPercent }) => remainingPercent === 0)) return null;
+  return Math.min(...ahead.map(({ resetAtMs }) => resetAtMs ?? Infinity));
+}

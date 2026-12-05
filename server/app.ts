@@ -388,6 +388,7 @@ export function createHandler({
           billing: collector.billing ?? new Map(),
           balances: collector.balances ?? new Map(),
           credits: collector.credits,
+          exhausted: collector.exhausted,
           nowMs: now(),
           reveal: reveal[0] === 'true',
           collection: {
@@ -474,6 +475,7 @@ export function createHandler({
             resets: collector.resets,
             billing: collector.billing,
             weeklyOnly: weeklyOnlyAccountIds(latestSamples),
+            exhausted: collector.exhausted,
             discovery: {
               catalog: store.listProviderCatalog(),
               poolProfiles: store.listPoolProfiles(),

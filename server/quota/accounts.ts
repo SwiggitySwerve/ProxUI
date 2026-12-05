@@ -15,7 +15,7 @@ import type {
 import { laneOf, poolWindowId } from '../../src/domain/quotaWindows/lanes';
 import type { ClaudeUsageSnapshot } from '../../src/types/quota';
 import { planWeight } from './plans';
-import { STALE_MS, type QuotaSample, type StoredAccount } from './types';
+import { EXHAUSTED_STALE_MS, STALE_MS, type QuotaSample, type StoredAccount } from './types';
 import { weeklyOnlyAccountIds } from './values';
 
 /** What the stored weekly/five-hour samples say when no window list is held in memory. */
@@ -35,6 +35,8 @@ export interface AccountsInput {
   balances: ReadonlyMap<string, Pick<ClaudeUsageSnapshot, 'extraUsage' | 'dollarWindows'>>;
   /** Codex credit balances from the usage payload; memory-only. */
   credits?: ReadonlyMap<string, { balance: string | null; unlimited: boolean }>;
+  /** Accounts the collector reads every 30 minutes; their readings stay current that much longer. */
+  exhausted?: ReadonlySet<string>;
   nowMs: number;
   reveal: boolean;
   collection: Pick<ServerAccountsBody, 'lastRefreshAtMs' | 'nextRefreshAtMs' | 'refreshing'>;
@@ -109,14 +111,15 @@ export function buildAccounts(input: AccountsInput): ServerAccountsBody {
     const windows = memory
       ? liveWindows(account.provider, memory)
       : storedWindows(account.provider, stored);
+    const staleMs = input.exhausted?.has(account.id) ? EXHAUSTED_STALE_MS : STALE_MS;
     const status: ServerAccount['status'] = account.disabled
       ? 'disabled'
       : account.lastErrorAtMs !== null &&
           (observedAtMs === null ||
-            (account.lastErrorAtMs >= observedAtMs && nowMs - observedAtMs > STALE_MS))
+            (account.lastErrorAtMs >= observedAtMs && nowMs - observedAtMs > staleMs))
         ? 'error'
         : observedAtMs === null ||
-            nowMs - observedAtMs > STALE_MS ||
+            nowMs - observedAtMs > staleMs ||
             nowMs - account.lastSeenAtMs > STALE_MS
           ? 'stale'
           : 'ok';
