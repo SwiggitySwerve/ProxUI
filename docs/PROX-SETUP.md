@@ -184,8 +184,10 @@ Points are not tokens. Weekly and five-hour windows are separate.
 Rates need at least ten minutes of current measured observations; until then the
 view reports that it is collecting history. Forecasts assume each account keeps
 its recent burn rate (or the selected multiplier) and resets on its reported
-cycle. Missing/stale/error balances remain unknown, and history gaps break the
-recorded line. No historical samples or plan multipliers are fabricated.
+cycle. Missing/stale/error balances remain unknown. A history gap whose balance
+dropped within one reset cycle is drawn as the straight line between its readings
+and counted at its average rate; any other gap is held flat. No historical samples
+or plan multipliers are fabricated.
 
 For each subsequent UI change: run `bun run verify`, deploy ProxUI only, and inspect
 the affected route at desktop and mobile widths against the screenshot. Keep

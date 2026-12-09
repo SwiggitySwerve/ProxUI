@@ -139,8 +139,13 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   observation, immediately superseding that window's previous balance.
   A failed poll marks an account errored only once its latest sample is older than
   15 minutes (or it has none); one failed poll never hides a still-fresh sample.
-  Recorded charts hold the last balance flat across a stretch with no reports at
-  all (the point 1 ms before the next report; rates stay unknown). An account
+  A gap between two readings of one reset cycle and plan whose balance dropped is measured:
+  the recorded line is the straight line between them, and burn and drain count the gap at its
+  average rate (only when within it the quota was used is unknown), so a forecast resumes with
+  the first reading after the gap. Rates count an interval that began before the lookback by
+  its share inside it. Recorded charts hold the last balance flat across any other stretch with
+  no reports at all — the balance rose (a reset was used), a reset passed, or the plan changed —
+  (the point 1 ms before the next report; rates stay unknown). An account
   silent while others report (e.g. disabled for a while) never blanks the pool's recorded
   history: across a gap it later reports after, its share is estimated from its own readings —
   the straight line between them when both share a reset cycle (reset times within 1 minute) and
@@ -190,8 +195,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   rate. Resets repeat on the reported period, restoring 100 points per plan
   unit. No future activity spike is inferred. Actual providers can change
   windows and limits; these are scenarios.
-- Recorded lines break across collection gaps. No history is backfilled or
-  fabricated. Refresh does not consume usage queues, mutate auth or reset limits.
+- No history is backfilled or fabricated: a gap is drawn and measured only from the real
+  readings on both sides of it, as above. Refresh does not consume usage queues, mutate auth or reset limits.
 - Only authenticated requests receive results. Account names/emails are omitted
   unless explicitly requested; default labels and opaque IDs are sufficient.
 
