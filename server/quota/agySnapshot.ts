@@ -87,9 +87,16 @@ export function normalizeAgyCliUsage(usage: unknown): AntigravityQuotaSummaryPay
       ) {
         return null;
       }
-      if (typeof rawBucket.reset_time !== 'string') return null;
-      const resetMs = parseIsoToMs(rawBucket.reset_time);
-      if (resetMs === null) return null;
+      // agy 1.5.27 omits reset_time on an unused bucket: no reset clock, same as epoch 0.
+      let resetMs = 0;
+      let resetTime = '';
+      if (rawBucket.reset_time !== undefined) {
+        if (typeof rawBucket.reset_time !== 'string') return null;
+        const parsedMs = parseIsoToMs(rawBucket.reset_time);
+        if (parsedMs === null) return null;
+        resetMs = parsedMs;
+        resetTime = rawBucket.reset_time.trim();
+      }
 
       const bucketId = rawBucket.id.trim();
       if (isGeminiGroup) {
@@ -103,7 +110,7 @@ export function normalizeAgyCliUsage(usage: unknown): AntigravityQuotaSummaryPay
         window: rawBucket.window.trim(),
         remainingFraction: remaining,
         // Epoch 0 (`1970-01-01T00:00:00Z`) denotes an unused window with no active reset clock.
-        ...(resetMs > 0 ? { resetTime: rawBucket.reset_time.trim() } : {}),
+        ...(resetMs > 0 ? { resetTime } : {}),
         ...(typeof rawBucket.description === 'string' &&
         !containsControlCharacters(rawBucket.description)
           ? { description: rawBucket.description.trim() }

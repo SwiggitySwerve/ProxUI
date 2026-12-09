@@ -29,7 +29,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   `SUCCESS` `/usage` payloads containing both `gemini-5h` and `gemini-weekly` under
   `Gemini Models` (never writing missing-window nulls on schema drift), reads a bucket with
   no `remaining_fraction` as 0 remaining (the Go CLI omits it when exhausted), normalizes unused
-  `1970-01-01T00:00:00Z` reset timestamps to `null`, and reuses the single existing
+  `1970-01-01T00:00:00Z` reset timestamps to `null` (agy 1.5.27+ omits `reset_time` on those
+  buckets instead, read the same way), and reuses the single existing
   non-retired Antigravity account for that `instanceId` so stored history and plan history
   stay continuous. After 30 minutes without a fresh snapshot, the collector marks the
   ingested account disabled and removes its live source entry so Gemini reverts to dormant
