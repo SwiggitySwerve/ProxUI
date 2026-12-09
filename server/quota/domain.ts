@@ -466,17 +466,26 @@ function recordedHistory(
     }
     return !spanned && to - from > EXHAUSTED_STALE_MS;
   };
-  // A stretch with no reports whose members' own readings bridge it is drawn as their straight
-  // line, marked as estimated: how the use was spread within it is unknown.
-  const estimated = (from: number, to: number) =>
-    to - from > STALE_MS &&
-    !outage(from, to) &&
-    active.some((a) => {
+  // A segment no member read within, that some member's own long gap bridges (one reset cycle,
+  // the balance dropped), is drawn as that straight line, marked as estimated: how the use was
+  // spread within it is unknown. Judged on each member's own readings, so a provider's lane in the
+  // combined chart is estimated while another provider keeps reporting; any member with a
+  // measured interval across it keeps the segment measured.
+  const estimated = (from: number, to: number) => {
+    let bridging = false;
+    for (const a of active) {
       const history = histories.get(a.id)!;
       const index = latestIndex(history, from);
       const next = history[index + 1];
-      return index >= 0 && next !== undefined && bridged(history[index], next);
-    });
+      if (index < 0 || !next) continue;
+      if (next.observedAtMs < to) return false;
+      const gap = next.observedAtMs - history[index].observedAtMs;
+      if (gap > STALE_MS && bridged(history[index], next)) bridging = true;
+      else if (history[index].remainingPercent !== null && next.remainingPercent !== null)
+        return false;
+    }
+    return bridging && !outage(from, to);
+  };
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {
