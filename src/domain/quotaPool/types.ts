@@ -21,6 +21,11 @@ export interface PoolPoint {
   remainingPoints: number | null;
   burnPointsPerHour: number | null;
   drainPointsPerHour: number | null;
+  /**
+   * Recorded only: no reading at all between the previous point and this one, and the line between
+   * them is estimated from the readings on both sides (one reset cycle, the balance dropped).
+   */
+  estimated?: true;
 }
 export interface PoolReset {
   atMs: number;

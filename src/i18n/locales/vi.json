@@ -2888,6 +2888,7 @@
     "latest_reading": "Giá trị mới nhất",
     "recorded": "Đã ghi nhận",
     "projected": "Dự đoán",
+    "estimated_gap": "Ước tính (không có số đo)",
     "inspect_hint": "Di chuột lên biểu đồ, hoặc chọn biểu đồ và dùng phím mũi tên để xem mẫu.",
     "move_up": "Chuyển lên ({{pool}})",
     "move_down": "Chuyển xuống ({{pool}})",

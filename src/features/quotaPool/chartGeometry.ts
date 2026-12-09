@@ -197,7 +197,12 @@ function roundUp(value: number) {
 }
 
 export interface SegmentRun {
+  /** The whole run, for its area fill. */
   path: string;
+  /** The run's segments between readings, stroked solid. */
+  measuredPath: string;
+  /** Recorded segments with no reading in them (`PoolPoint.estimated`), stroked dotted. */
+  estimatedPath: string;
   firstX: number;
   lastX: number;
 }
@@ -227,16 +232,26 @@ export function chartGeometry(
     knownRuns(
       series.filter((item) => item.projected === projected),
       (sample) => sample.point[metricField[mode]] !== null
-    ).map((run) => ({
-      path: run
-        .map(
-          (sample, index) =>
-            `${index ? ' L' : 'M'}${x(sample.point.atMs)},${y(sample.point[metricField[mode]]!)}`
-        )
-        .join(''),
-      firstX: x(run[0].point.atMs),
-      lastX: x(run[run.length - 1].point.atMs),
-    }));
+    ).map((run) => {
+      const at = (sample: ChartSample) =>
+        `${x(sample.point.atMs)},${y(sample.point[metricField[mode]]!)}`;
+      let measuredPath = `M${at(run[0])}`;
+      let estimatedPath = '';
+      for (let index = 1; index < run.length; index += 1) {
+        const sample = run[index];
+        if (!sample.projected && sample.point.estimated) {
+          estimatedPath += `${estimatedPath ? ' ' : ''}M${at(run[index - 1])} L${at(sample)}`;
+          measuredPath += ` M${at(sample)}`;
+        } else measuredPath += ` L${at(sample)}`;
+      }
+      return {
+        path: run.map((sample, index) => `${index ? ' L' : 'M'}${at(sample)}`).join(''),
+        measuredPath,
+        estimatedPath,
+        firstX: x(run[0].point.atMs),
+        lastX: x(run[run.length - 1].point.atMs),
+      };
+    });
   const segments = (projected: boolean, series: ChartSample[] = samples) =>
     segmentRuns(projected, series).map((run) => run.path);
   return { x, y, min, max, segments, segmentRuns };

@@ -466,6 +466,17 @@ function recordedHistory(
     }
     return !spanned && to - from > EXHAUSTED_STALE_MS;
   };
+  // A stretch with no reports whose members' own readings bridge it is drawn as their straight
+  // line, marked as estimated: how the use was spread within it is unknown.
+  const estimated = (from: number, to: number) =>
+    to - from > STALE_MS &&
+    !outage(from, to) &&
+    active.some((a) => {
+      const history = histories.get(a.id)!;
+      const index = latestIndex(history, from);
+      const next = history[index + 1];
+      return index >= 0 && next !== undefined && bridged(history[index], next);
+    });
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {
@@ -496,6 +507,7 @@ function recordedHistory(
       // The members' measured rates, summed: one still measuring never blanks the line.
       burnPointsPerHour: held ? null : sumMeasured(historicalRates.map((r) => r.burn)),
       drainPointsPerHour: held ? null : sumMeasured(historicalRates.map((r) => r.drain)),
+      ...(index > 0 && estimated(times[index - 1], at) ? { estimated: true as const } : {}),
     };
   });
 }

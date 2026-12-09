@@ -149,6 +149,10 @@ describe('combined provider totals', () => {
       [now - 2 * HOUR_MS, 160],
       [now, 100],
     ]);
+    // The total and every provider layer mark that segment as estimated, so it draws dotted.
+    for (const recorded of [used.series!.recorded, ...used.layers!.map((l) => l.recorded)]) {
+      expect(recorded.map((p) => p.estimated ?? false)).toEqual([false, true]);
+    }
   });
   test('unknown current windows suppress the total and forecast, keeping known history', () => {
     const broken = samples.map((s) =>

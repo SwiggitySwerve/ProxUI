@@ -2882,6 +2882,7 @@
     "latest_reading": "Latest reading",
     "recorded": "Recorded",
     "projected": "Projected",
+    "estimated_gap": "Estimated (no readings)",
     "inspect_hint": "Hover the chart, or focus it and use the arrow keys, to inspect samples.",
     "move_up": "Move up ({{pool}})",
     "move_down": "Move down ({{pool}})",

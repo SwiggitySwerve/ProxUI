@@ -2882,6 +2882,7 @@
     "latest_reading": "최신 값",
     "recorded": "기록",
     "projected": "예측",
+    "estimated_gap": "추정 (측정값 없음)",
     "inspect_hint": "차트에 포인터를 올리거나 차트를 선택한 뒤 방향키로 표본을 확인하세요.",
     "move_up": "위로 이동 ({{pool}})",
     "move_down": "아래로 이동 ({{pool}})",

@@ -327,6 +327,9 @@ export function CombinedLanesChart({
     Boolean(hasTotal && plotTotalSamples.some((s) => s.point[field] !== null)) ||
     plottedLaneSets.some((set) => set.plotSamples.some((s) => s.point[field] !== null)) ||
     showSpreadBand;
+  const hasEstimated = [totalSamples, ...laneRawSets.map((set) => set.visibleSamples)].some(
+    (samples) => samples.some((sample) => !sample.projected && sample.point.estimated)
+  );
   const hasProjection =
     Boolean(
       hasTotal &&
@@ -950,6 +953,12 @@ export function CombinedLanesChart({
             <span data-style-key>
               <i className={styles.dashed} />
               {t('quota_pool.projected')}
+            </span>
+          )}
+          {hasEstimated && (
+            <span data-style-key>
+              <i className={styles.dotted} />
+              {t('quota_pool.estimated_gap')}
             </span>
           )}
           {showSpreadBand && (

@@ -2908,6 +2908,7 @@
     "latest_reading": "最新讀數",
     "recorded": "已記錄",
     "projected": "預測",
+    "estimated_gap": "估計（無讀數）",
     "inspect_hint": "將指標停在圖表上，或聚焦圖表後使用方向鍵查看樣本。",
     "move_up": "上移 ({{pool}})",
     "move_down": "下移 ({{pool}})",

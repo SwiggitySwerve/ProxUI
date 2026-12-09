@@ -2880,6 +2880,7 @@
     "latest_reading": "最新读数",
     "recorded": "已记录",
     "projected": "预测",
+    "estimated_gap": "估计（无读数）",
     "inspect_hint": "将指针悬停在图表上，或聚焦图表后使用方向键查看样本。",
     "move_up": "上移 ({{pool}})",
     "move_down": "下移 ({{pool}})",
