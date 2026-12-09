@@ -122,25 +122,33 @@ describe('combined provider totals', () => {
     expect(combineProjections([[], [point(0, 10)]])).toEqual([]);
   });
   test('no reports hold the total and every provider layer flat instead of breaking', () => {
-    const gap = accounts.flatMap((account, index) =>
-      [now - 2 * HOUR_MS, now].map((observedAtMs, i) => ({
-        accountId: account.id,
-        window: 'weekly' as const,
-        observedAtMs,
-        remainingPercent: i ? 50 : 80,
-        resetAtMs: now + (index + 1) * HOUR_MS,
-        periodHours: 168,
-      }))
-    );
-    const all = buildDashboard(accounts, gap, options, collection).combined!.all;
-    expect(all.series!.recorded.map((p) => [p.atMs, p.remainingPoints])).toEqual([
+    const gap = (before: number, after: number) =>
+      accounts.flatMap((account, index) =>
+        [now - 2 * HOUR_MS, now].map((observedAtMs, i) => ({
+          accountId: account.id,
+          window: 'weekly' as const,
+          observedAtMs,
+          remainingPercent: i ? after : before,
+          resetAtMs: now + (index + 1) * HOUR_MS,
+          periodHours: 168,
+        }))
+      );
+    // The balances rose across the gap (resets were used in it): when is unknown, so held.
+    const rose = buildDashboard(accounts, gap(50, 80), options, collection).combined!.all;
+    expect(rose.series!.recorded.map((p) => [p.atMs, p.remainingPoints])).toEqual([
+      [now - 2 * HOUR_MS, 100],
+      [now - 1, 100],
+      [now, 160],
+    ]);
+    for (const layer of rose.layers!) {
+      expect(layer.recorded.map((p) => p.remainingPoints)).toEqual([50, 50, 80]);
+    }
+    // Only dropped within one cycle: the straight line between the readings, no held step.
+    const used = buildDashboard(accounts, gap(80, 50), options, collection).combined!.all;
+    expect(used.series!.recorded.map((p) => [p.atMs, p.remainingPoints])).toEqual([
       [now - 2 * HOUR_MS, 160],
-      [now - 1, 160],
       [now, 100],
     ]);
-    for (const layer of all.layers!) {
-      expect(layer.recorded.map((p) => p.remainingPoints)).toEqual([80, 80, 50]);
-    }
   });
   test('unknown current windows suppress the total and forecast, keeping known history', () => {
     const broken = samples.map((s) =>

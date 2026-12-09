@@ -63,8 +63,10 @@ describe('measured quota rates', () => {
     expect(measuredRates(points, now, 3)).toEqual({ burn: null, drain: -510 });
   });
   test('outages, future samples and stale samples do not become known rates', () => {
+    // A gap the balance rose across (a reset was used in it) is unknown; one that only dropped is
+    // measured (see 'a gap in readings within one reset cycle').
     expect(
-      measuredRates([sample(now - STALE_MS - 1, 80), sample(now, 50)], now, 3).burn
+      measuredRates([sample(now - STALE_MS - 1, 50), sample(now, 80)], now, 3).burn
     ).toBeNull();
     expect(measuredRates([sample(now - 600_000, 80), sample(now + 1, 50)], now, 3).burn).toBeNull();
     expect(
@@ -432,12 +434,13 @@ describe('dashboard evidence and privacy', () => {
     expect(dashboard([account()], [sample(now, 50)]).pools[0].accounts[0].windows).toEqual([]);
   });
   test('recorded histories hold the last balance flat across a stretch with no reports', () => {
-    const recorded = dashboard([account()], [sample(now - HOUR_MS, 80), sample(now, 50)]).pools[0]
+    // The balance rose across the gap (a reset was used in it): when is unknown, so it is held.
+    const recorded = dashboard([account()], [sample(now - HOUR_MS, 50), sample(now, 80)]).pools[0]
       .recorded;
     expect(recorded.map((p) => [p.atMs, p.remainingPoints])).toEqual([
-      [now - HOUR_MS, 80],
-      [now - 1, 80],
-      [now, 50],
+      [now - HOUR_MS, 50],
+      [now - 1, 50],
+      [now, 80],
     ]);
     expect(recorded[1].burnPointsPerHour).toBeNull();
   });
@@ -931,10 +934,59 @@ describe('accounts read every 30 minutes because they are fully used', () => {
     expect(pool.accounts.find((entry) => entry.id === 'a')!.status).toBe('stale');
     expect(pool.burnPointsPerHour).toBe(0);
   });
-  test('a 30-minute gap with any change in balance is still not a measured interval', () => {
+  test('a 30-minute gap is measured when its balance held or dropped, not when it rose', () => {
     const points = [sample(now - 1_800_000, 10), sample(now, 5)];
-    expect(measuredRates(points, now, 3).burn).toBeNull();
+    expect(measuredRates(points, now, 3).burn).toBe(10);
+    const rose = [sample(now - 1_800_000, 5), sample(now, 10)];
+    expect(measuredRates(rose, now, 3).burn).toBeNull();
     const same = [sample(now - 1_800_000, 0), sample(now, 0)];
     expect(measuredRates(same, now, 3).burn).toBe(0);
+  });
+});
+
+describe('a gap in readings within one reset cycle (9 Dec: agy stopped for 4h43m)', () => {
+  const minutes = 60_000;
+  const weekly = { resetAtMs: now + 80 * HOUR_MS, periodHours: 168 };
+  // Read every 10 minutes, dropping 0.2 points each, then nothing until one reading 4.6 lower.
+  const before = Array.from({ length: 8 }, (_, i) =>
+    sample(now - 6 * HOUR_MS + i * 10 * minutes, 38.7 - i * 0.2, weekly)
+  );
+  const lastBefore = before[before.length - 1];
+  const after = sample(now, lastBefore.remainingPercent! - 4.6, weekly);
+  const gapMs = now - lastBefore.observedAtMs;
+
+  test('what was used across the gap is measured, averaged over it', () => {
+    const rates = measuredRates([lastBefore, after], now, 6);
+    expect(rates.burn).toBeCloseTo((4.6 * HOUR_MS) / gapMs, 6);
+    expect(rates.drain).toBeCloseTo((4.6 * HOUR_MS) / gapMs, 6);
+  });
+  test('an interval that began before the lookback counts only its share inside it', () => {
+    // Even use across the gap: the last hour of it holds that hour's share at the same rate.
+    expect(measuredRates([lastBefore, after], now, 1).burn).toBeCloseTo(
+      (4.6 * HOUR_MS) / gapMs,
+      6
+    );
+  });
+  test('a gap across a reset, or one the balance rose across, is still not measured', () => {
+    const reset = [
+      sample(now - 4 * HOUR_MS, 10, { resetAtMs: now - HOUR_MS }),
+      sample(now, 95, { resetAtMs: now + 167 * HOUR_MS }),
+    ];
+    expect(measuredRates(reset, now, 6).burn).toBeNull();
+    const rose = [sample(now - 4 * HOUR_MS, 30, weekly), sample(now, 40, weekly)];
+    expect(measuredRates(rose, now, 6).burn).toBeNull();
+  });
+  test('the forecast is back with the first reading after the gap', () => {
+    const pool = dashboard([account()], [...before, after], { lookbackHours: 1 }).pools[0];
+    expect(pool.forecastState).toBe('ready');
+    expect(pool.burnPointsPerHour).toBeCloseTo((4.6 * HOUR_MS) / gapMs, 6);
+  });
+  test('the history is the straight line across the gap, not held flat then dropped', () => {
+    const recorded = dashboard([account()], [...before, after], { lookbackHours: 1 }).pools[0]
+      .recorded;
+    expect(recorded.some((point) => point.atMs === now - 1)).toBe(false);
+    expect(recorded.at(-1)).toMatchObject({ atMs: now });
+    expect(recorded.at(-1)!.remainingPoints).toBeCloseTo(after.remainingPercent!, 6);
+    expect(recorded.at(-1)!.burnPointsPerHour).toBeCloseTo((4.6 * HOUR_MS) / gapMs, 6);
   });
 });

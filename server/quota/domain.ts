@@ -104,7 +104,26 @@ function unchanged(before: QuotaSample, after: QuotaSample): boolean {
 }
 
 /**
- * Only measured intervals count. Gaps and resets never become fabricated consumption. With
+ * Two readings of one reset cycle with the balance lower: what was used between them is their
+ * difference however far apart they are; only when within the gap it was used is unknown. An
+ * unchanged balance across a longer gap (e.g. a disabled account) is no measure of demand.
+ */
+function bridged(before: QuotaSample, after: QuotaSample): boolean {
+  return (
+    before.remainingPercent !== null &&
+    after.remainingPercent !== null &&
+    after.remainingPercent < before.remainingPercent &&
+    before.resetAtMs !== null &&
+    after.resetAtMs !== null &&
+    sameResetCycle(before.resetAtMs, after.resetAtMs) &&
+    before.resetAtMs > after.observedAtMs
+  );
+}
+
+/**
+ * Only measured intervals count. A gap within one reset cycle (`bridged`) counts as its average;
+ * a gap across a reset or a rise never becomes fabricated consumption. An interval that began
+ * before the lookback counts only its share inside it. With
  * `weights` (each sample's plan weight, by index), rates are in points, and an interval across a
  * plan change is skipped: the step is the new plan's scale, not consumption. `newestMs`: how long
  * the account's newest reading stays current (`currentForMs`).
@@ -133,15 +152,20 @@ export function measuredRates(
   for (let i = end; i > 0; i--) {
     const current = samples[i];
     const previous = samples[i - 1];
-    if (previous.observedAtMs < since) break;
+    if (current.observedAtMs <= since) break;
     if (current.remainingPercent === null || previous.remainingPercent === null) continue;
     const elapsed = current.observedAtMs - previous.observedAtMs;
-    if (elapsed <= 0 || (elapsed > STALE_MS && !unchanged(previous, current))) continue;
+    if (
+      elapsed <= 0 ||
+      (elapsed > STALE_MS && !unchanged(previous, current) && !bridged(previous, current))
+    )
+      continue;
     const weight = weights?.[i] ?? 1;
     if (weights && weights[i - 1] !== weight) continue;
-    const delta = (previous.remainingPercent - current.remainingPercent) * weight;
+    const share = previous.observedAtMs < since ? (current.observedAtMs - since) / elapsed : 1;
+    const delta = (previous.remainingPercent - current.remainingPercent) * weight * share;
     net += delta;
-    netSpan += elapsed;
+    netSpan += elapsed * share;
     // Absolute reset times may differ slightly when derived from seconds remaining.
     const sameCycle =
       previous.resetAtMs !== null &&
@@ -150,7 +174,7 @@ export function measuredRates(
       previous.resetAtMs > current.observedAtMs;
     if (sameCycle && delta >= 0) {
       burn += delta;
-      burnSpan += elapsed;
+      burnSpan += elapsed * share;
     }
   }
   return {
@@ -336,7 +360,7 @@ function accountHistories(
   /** Burn and drain in points per hour, measured up to `atMs`. */
   const rates = (id: string, atMs: number) =>
     measuredRates(histories.get(id)!, atMs, lookbackHours, weights.get(id), staleMs(id));
-  return { scale, recorded, rates, histories, staleMs };
+  return { scale, recorded, rates, histories, weights, staleMs };
 }
 
 /** The sum of the values that are known; unknown only when none is. */
@@ -364,7 +388,7 @@ function recordedHistory(
   options: DashboardOptions,
   fromMs: number,
   toMs: number,
-  { recorded, rates, histories, staleMs }: ReturnType<typeof accountHistories>,
+  { recorded, rates, histories, weights, staleMs }: ReturnType<typeof accountHistories>,
   sharedTimes?: readonly number[]
 ): PoolPoint[] {
   const { nowMs } = options;
@@ -414,22 +438,34 @@ function recordedHistory(
     );
     times.push(...new Set([fromMs, ...resets.sort((a, b) => a - b), end]));
   }
-  // A gap is no outage when every member that had reported kept its balance across it, or its
-  // newest reading was still current at its end: fully used accounts are read every 30 minutes.
-  // A disabled account past its last reading has left the pool.
-  const outage = (from: number, to: number) =>
-    to - from > STALE_MS &&
-    (to - from > EXHAUSTED_STALE_MS ||
-      active.some((a) => {
-        const history = histories.get(a.id)!;
-        if (a.disabled && to > lastReadingAt(history)) return false;
-        const index = latestIndex(history, from);
-        if (index < 0) return false;
-        const next = history[index + 1];
-        return next
-          ? !unchanged(history[index], next)
-          : to - history[index].observedAtMs > staleMs(a.id);
-      }));
+  // A gap is no outage when every member that had reported spans it with its own readings and kept
+  // its balance (fully used accounts are read every 30 minutes) or used some of one reset cycle
+  // under one plan (drawn as the straight line between them), or its newest reading was still
+  // current at its end. A disabled account past its last reading has left the pool. A gap longer
+  // than a fully used account's checks that no member's readings span is always one.
+  const outage = (from: number, to: number) => {
+    if (to - from <= STALE_MS) return false;
+    let spanned = false;
+    for (const a of active) {
+      const history = histories.get(a.id)!;
+      if (a.disabled && to > lastReadingAt(history)) continue;
+      const index = latestIndex(history, from);
+      if (index < 0) continue;
+      const next = history[index + 1];
+      if (!next) {
+        if (to - history[index].observedAtMs > staleMs(a.id)) return true;
+        continue;
+      }
+      const weight = weights.get(a.id)!;
+      if (
+        !unchanged(history[index], next) &&
+        !(bridged(history[index], next) && weight[index] === weight[index + 1])
+      )
+        return true;
+      spanned = true;
+    }
+    return !spanned && to - from > EXHAUSTED_STALE_MS;
+  };
   // No reports at all is drawn as the last balance held flat until the next report: the point
   // 1 ms before that report repeats the previous point, and it is the only one that follows a gap.
   if (!sharedTimes) {
