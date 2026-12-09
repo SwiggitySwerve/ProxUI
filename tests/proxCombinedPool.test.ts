@@ -154,6 +154,28 @@ describe('combined provider totals', () => {
       expect(recorded.map((p) => p.estimated ?? false)).toEqual([false, true]);
     }
   });
+  test('a provider silent while another reports draws its own lane dotted, not the total', () => {
+    // a0 (claude) reads every 5 minutes; a1 (codex) reads, then nothing for 2 hours, then lower.
+    const weekly = (accountId: string, observedAtMs: number, remainingPercent: number, index: number) => ({
+      accountId,
+      window: 'weekly' as const,
+      observedAtMs,
+      remainingPercent,
+      resetAtMs: now + (index + 1) * HOUR_MS,
+      periodHours: 168,
+    });
+    const steady = Array.from({ length: 25 }, (_, i) => weekly('a0', now - 2 * HOUR_MS + i * 300_000, 60, 0));
+    const silent = [weekly('a1', now - 2 * HOUR_MS, 80, 1), weekly('a1', now, 50, 1)];
+    const all = buildDashboard(accounts, [...steady, ...silent], options, collection).combined!.all;
+    const estimatedAt = (recorded: PoolPoint[]) =>
+      recorded.filter((p) => p.estimated).map((p) => p.atMs);
+    // The total has a0's readings throughout: measured, so solid.
+    expect(estimatedAt(all.series!.recorded)).toEqual([]);
+    const lane = (provider: string) => all.layers!.find((l) => l.provider === provider)!.recorded;
+    expect(estimatedAt(lane('claude'))).toEqual([]);
+    // The codex lane has no reading of its own between them: every point inside the gap is dotted.
+    expect(estimatedAt(lane('codex'))).toEqual(steady.slice(1).map((s) => s.observedAtMs));
+  });
   test('unknown current windows suppress the total and forecast, keeping known history', () => {
     const broken = samples.map((s) =>
       s.accountId === 'a1' && s.observedAtMs === now - 1000 ? { ...s, remainingPercent: null } : s
