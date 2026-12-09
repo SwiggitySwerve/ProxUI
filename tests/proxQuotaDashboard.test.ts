@@ -38,6 +38,7 @@ import { PoolCard } from '../src/features/quotaPool/PoolCard';
 import { CombinedPoolCard } from '../src/features/quotaPool/CombinedPoolCard';
 import { CombinedLanesChart } from '../src/features/quotaPool/CombinedLanesChart';
 import { ChartXAxis } from '../src/features/quotaPool/ChartXAxis';
+import { PoolTracePaths } from '../src/features/quotaPool/PoolTracePaths';
 import { PoolChart } from '../src/features/quotaPool/PoolChart';
 import { sortAccounts } from '../src/features/quotaPool/model/accountOrder';
 
@@ -752,6 +753,63 @@ describe('honest chart geometry', () => {
     // A rate that never goes negative keeps a plain zero, not "-0", on its axis.
     const burn = chartGeometry(rates.slice(0, 1), 'burn', 200, 0, 1000);
     expect(Object.is(burn.min, 0)).toBe(true);
+  });
+  test('the legend names the dotted segment only when one is in view', async () => {
+    await i18n.changeLanguage('en');
+    const view = { fromMs: 0, toMs: 1000, nowMs: 500, window: 'weekly' as const };
+    const legend = (recorded: PoolPoint[]) =>
+      renderToStaticMarkup(
+        createElement(PoolChart, {
+          pool: { ...pool, recorded },
+          dashboard: view,
+          mode: 'remaining',
+        })
+      );
+    expect(legend([point(100, 80), point(500, 73)])).not.toContain('Estimated (no readings)');
+    expect(legend([point(100, 80), { ...point(500, 73), estimated: true }])).toContain(
+      'Estimated (no readings)'
+    );
+  });
+  test('a segment with no readings in it is a separate dotted path, the area unchanged', () => {
+    const recorded = [
+      point(0, 100),
+      point(400, 80),
+      { ...point(800, 40), estimated: true as const },
+      point(900, 35),
+    ];
+    const geometry = chartGeometry(
+      chartSamples(recorded, [], 'remaining'),
+      'remaining',
+      200,
+      0,
+      1000
+    );
+    const at = (t: number, v: number) => `${geometry.x(t)},${geometry.y(v)}`;
+    const [run] = geometry.segmentRuns(false);
+    expect(run.path).toBe(`M${at(0, 100)} L${at(400, 80)} L${at(800, 40)} L${at(900, 35)}`);
+    expect(run.measuredPath).toBe(`M${at(0, 100)} L${at(400, 80)} M${at(800, 40)} L${at(900, 35)}`);
+    expect(run.estimatedPath).toBe(`M${at(400, 80)} L${at(800, 40)}`);
+    const markup = renderToStaticMarkup(
+      createElement(
+        'svg',
+        null,
+        createElement(PoolTracePaths, {
+          samples: chartSamples(recorded, [], 'remaining'),
+          mode: 'remaining',
+          x: geometry.x,
+          y: geometry.y,
+          segmentRuns: geometry.segmentRuns,
+          stroke: 'red',
+          strokeWidth: 2,
+          fillId: 'f',
+          sparseProjection: false,
+          keyPrefix: 'k',
+        })
+      )
+    );
+    expect(markup).toContain(`d="${run.estimatedPath}"`);
+    expect(markup).toMatch(new RegExp(`d="${run.estimatedPath}"[^>]*stroke-dasharray="1 6"`));
+    expect(markup).not.toContain(`d="${run.path}" fill="none"`);
   });
   test('empty series produces no invented line', () => {
     const geometry = chartGeometry(

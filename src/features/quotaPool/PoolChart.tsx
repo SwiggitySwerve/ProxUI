@@ -60,6 +60,7 @@ export function PoolChart({
   const field = metricField[mode];
   const samples = inRange(chartSamples(pool.recorded, pool.projected, mode), fromMs, toMs);
   const sparseProjection = samples.filter((sample) => sample.projected).length < 3;
+  const hasEstimated = samples.some((sample) => !sample.projected && sample.point.estimated);
   const axis = chartGeometry(samples, mode, pool.capacityPoints, fromMs, toMs);
   const yTicks = axisTicks(axis.min, axis.max);
   const numberChars = Math.max(
@@ -446,6 +447,12 @@ export function PoolChart({
             <span data-style-key>
               <i className={styles.dashed} />
               {t('quota_pool.projected')}
+            </span>
+          )}
+          {hasEstimated && (
+            <span data-style-key>
+              <i className={styles.dotted} />
+              {t('quota_pool.estimated_gap')}
             </span>
           )}
           {mode === 'remaining' && resetMarkers.length > 0 && (

@@ -51,7 +51,7 @@ export function PoolTracePaths({
               />
             )}
             <path
-              d={run.path}
+              d={projected ? run.path : run.measuredPath}
               fill="none"
               stroke={stroke}
               strokeWidth={strokeWidth}
@@ -59,6 +59,16 @@ export function PoolTracePaths({
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+            {!projected && run.estimatedPath && (
+              <path
+                d={run.estimatedPath}
+                fill="none"
+                stroke={stroke}
+                strokeWidth={strokeWidth}
+                strokeDasharray="1 6"
+                strokeLinecap="round"
+              />
+            )}
           </g>
         ))
       )}

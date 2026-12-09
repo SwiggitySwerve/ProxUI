@@ -981,6 +981,24 @@ describe('a gap in readings within one reset cycle (9 Dec: agy stopped for 4h43m
     expect(pool.forecastState).toBe('ready');
     expect(pool.burnPointsPerHour).toBeCloseTo((4.6 * HOUR_MS) / gapMs, 6);
   });
+  test('the segment across the gap is marked as estimated, and only that one', () => {
+    const recorded = dashboard([account()], [...before, after], { lookbackHours: 1 }).pools[0]
+      .recorded;
+    expect(recorded.filter((point) => point.estimated).map((point) => point.atMs)).toEqual([now]);
+    // Held across a rise (a reset was used): drawn flat then stepped, not estimated.
+    const rose = dashboard([account()], [sample(now - HOUR_MS, 50), sample(now, 80)]).pools[0];
+    expect(rose.recorded.some((point) => point.estimated)).toBe(false);
+    // Another account read during the gap: the stretch has readings, so nothing is estimated.
+    const minutes = 60_000;
+    const other = Array.from({ length: 13 }, (_, i) =>
+      sample(now - HOUR_MS + i * 5 * minutes, 50, { accountId: 'b', ...weekly })
+    );
+    const pair = dashboard(
+      [account('a'), account('b')],
+      [sample(now - HOUR_MS, 40, weekly), sample(now, 36, weekly), ...other]
+    ).pools[0];
+    expect(pair.recorded.some((point) => point.estimated)).toBe(false);
+  });
   test('the history is the straight line across the gap, not held flat then dropped', () => {
     const recorded = dashboard([account()], [...before, after], { lookbackHours: 1 }).pools[0]
       .recorded;
