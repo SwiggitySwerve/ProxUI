@@ -540,6 +540,28 @@ exit 1
     expect(lastEvt?.agyVersion).toBeUndefined();
   });
 
+  test('a bucket with no reset_time (agy 1.5.27 unused Claude/GPT group) does not trip the breaker', () => {
+    const noReset = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: Record<string, unknown>[] }[] } };
+    };
+    for (const bucket of noReset.command.data.groups[1].buckets) delete bucket.reset_time;
+    const fixtureJson = JSON.stringify(noReset);
+    const h = setupHarness({
+      agyBehavior: `#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then echo "1.5.27"; exit 0; fi
+echo "usage" >> "__CALL_LOG__"
+cat <<'JSON'
+${fixtureJson}
+JSON
+`,
+    });
+
+    expect(h.runUsage(BASE_NOW).status).toBe(0);
+    expect(existsSync(h.stopFlag)).toBe(false);
+    const snapshot = JSON.parse(readFileSync(h.snapshotPath, 'utf8')) as Record<string, unknown>;
+    expect(snapshot.agyVersion).toBe('1.5.27');
+  });
+
   test('a failed or garbled --version trips hard_stop without calling /usage or logging the output', () => {
     for (const versionCmd of [
       'echo "contact user@example.com"; exit 2',

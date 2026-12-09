@@ -215,6 +215,26 @@ describe('agy CLI /usage snapshot normalization and validation', () => {
     }
   });
 
+  test('an unused bucket with no reset_time at all (agy 1.5.27) keeps the snapshot and reads as no reset clock', () => {
+    const noReset = structuredClone(IN_USE_FIXTURE) as {
+      command: { data: { groups: { buckets: Record<string, unknown>[] }[] } };
+    };
+    for (const bucket of noReset.command.data.groups[1].buckets) delete bucket.reset_time;
+    const normalized = normalizeAgyCliUsage(noReset);
+    expect(normalized).not.toBeNull();
+    const { samples, windows } = quotaSamples('antigravity', 'acct-1', normalized, NOW);
+    expect(samples).toHaveLength(2);
+    const thirdParty = windows.filter((window) => laneOf('antigravity', window.id) === 'model');
+    expect(thirdParty).toHaveLength(2);
+    for (const lane of thirdParty) {
+      expect(lane.remainingPercent).toBe(100);
+      expect(lane.resetAtMs).toBeNull();
+    }
+    // A present but unparseable reset_time is still schema drift.
+    noReset.command.data.groups[1].buckets[0].reset_time = 'soon';
+    expect(normalizeAgyCliUsage(noReset)).toBeNull();
+  });
+
   test('rejects missing Gemini pool buckets, non-zero turns, bad fractions, and future timestamps', () => {
     const missing5h = structuredClone(IN_USE_FIXTURE) as {
       command: { data: { groups: { buckets: unknown[] }[] } };

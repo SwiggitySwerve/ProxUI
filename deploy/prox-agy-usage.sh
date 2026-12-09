@@ -224,8 +224,9 @@ for (const group of usage.command.data.groups) {
       !Number.isFinite(remaining) ||
       remaining < 0 ||
       remaining > 1 ||
-      typeof bucket.reset_time !== 'string' ||
-      !Number.isFinite(Date.parse(bucket.reset_time))
+      // agy 1.5.27 omits reset_time on an unused bucket (no active reset clock); present must parse.
+      (bucket.reset_time !== undefined &&
+        (typeof bucket.reset_time !== 'string' || !Number.isFinite(Date.parse(bucket.reset_time))))
     ) {
       process.exit(7);
     }
