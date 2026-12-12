@@ -73,10 +73,11 @@ describe('plan weights', () => {
       label: 'Pro',
       known: true,
     });
-    expect(planWeight('codex', 'plus')).toEqual({ multiplier: 1, label: 'Plus', known: true });
-    expect(planWeight('codex', 'pro')).toEqual({ multiplier: 10, label: 'Pro', known: true });
+    // ChatGPT plans count double from the GPT-6.3 Astra launch (user direction, 12 Dec 2026).
+    expect(planWeight('codex', 'plus')).toEqual({ multiplier: 2, label: 'Plus', known: true });
+    expect(planWeight('codex', 'pro')).toEqual({ multiplier: 20, label: 'Pro', known: true });
     expect(planWeight('codex', 'promax')).toEqual({
-      multiplier: 25,
+      multiplier: 50,
       label: 'Pro 500',
       known: true,
     });
@@ -136,13 +137,13 @@ describe('weighted pools', () => {
       [account('research', 'codex', 'promax'), account('normal', 'codex', 'pro')],
       [...samples('research', 50, 40), ...samples('normal', 50, 40)]
     ).pools.find((p) => p.provider === 'codex')!;
-    expect(pool.capacityPoints).toBe(3500);
-    expect(pool.remainingPoints).toBe(1400); // 40% of 2500 + 40% of 1000
-    expect(pool.burnPointsPerHour).toBeCloseTo(1050); // 30%/h of 2500 + 30%/h of 1000
+    expect(pool.capacityPoints).toBe(7000);
+    expect(pool.remainingPoints).toBe(2800); // 40% of 5000 + 40% of 2000
+    expect(pool.burnPointsPerHour).toBeCloseTo(2100); // 30%/h of 5000 + 30%/h of 2000
     const research = pool.accounts.find((a) => a.id === 'research')!;
     expect(research.remainingPercent).toBe(40);
-    expect(research.plan).toEqual({ label: 'Pro 500', capacityPoints: 2500, known: true });
-    expect(pool.recorded.at(-1)?.remainingPoints).toBe(1400);
+    expect(research.plan).toEqual({ label: 'Pro 500', capacityPoints: 5000, known: true });
+    expect(pool.recorded.at(-1)?.remainingPoints).toBe(2800);
   });
   test('an account without a known plan stays at 100 points', () => {
     const pool = dashboard([account('a', 'claude')], samples('a', 80, 60)).pools.find(

@@ -66,3 +66,13 @@ test('gpt-6.2-sol and gpt-6.2-astra are priced at the published rates, Ultrafast
   expect(million('gpt-6.2-astra', 'priority')).toMatchObject({ usd: 16 + 0.8 + 20 + 80 });
   expect(million('gpt-6.2-astra', 'ultrafast')).toMatchObject({ usd: 24 + 1.2 + 30 + 120 });
 });
+
+test('gpt-6.3-astra keeps the gpt-6.2-astra rates', () => {
+  // OpenAI kept Astra's API price for 6.3 (launched 2026-12-11).
+  expect(million('gpt-6.3-astra')).toMatchObject({ usd: 8 + 0.4 + 10 + 40, status: 'estimated' });
+  expect(million('gpt-6.3-astra', '', 272_000)).toMatchObject({ usd: 16 + 0.8 + 20 + 60 });
+  expect(million('gpt-6.3-astra', 'priority')).toMatchObject({ usd: 16 + 0.8 + 20 + 80 });
+  expect(million('gpt-6.3-astra', 'fast')).toMatchObject({ usd: 16 + 0.8 + 20 + 80 });
+  // The account offers no Ultrafast tier for 6.3 Astra: base price, flagged as not explicit.
+  expect(million('gpt-6.3-astra', 'ultrafast').reasons).toContain('service-tier-rate-not-explicit');
+});

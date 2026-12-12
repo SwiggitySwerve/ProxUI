@@ -345,8 +345,8 @@ describe('combined provider totals', () => {
         expect(total.remainingPoints).toBe(
           data.pools.reduce((sum, p) => sum + p.remainingPoints!, 0)
         );
-        expect(total.capacityPoints).toBe(4500);
-        expect(total.remainingPoints).toBe(3460);
+        expect(total.capacityPoints).toBe(7000);
+        expect(total.remainingPoints).toBe(5360);
         expect(total.projected.at(-1)?.atMs).toBe(
           Math.max(...data.pools.map((pool) => pool.projected.at(-1)!.atMs))
         );
