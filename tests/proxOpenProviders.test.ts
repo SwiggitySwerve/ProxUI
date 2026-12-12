@@ -497,7 +497,7 @@ describe('discovery and additive collection', () => {
       expect(f.collector.issues).toEqual([]);
       const dashboard = await f.dashboard();
       expect(dashboard.unpooled?.[0].accounts[0].windows).toHaveLength(5);
-      expect(dashboard.combined?.all?.series?.remainingPoints).toBe(80);
+      expect(dashboard.combined?.all?.series?.remainingPoints).toBe(160);
     } finally {
       f.close();
     }
@@ -567,7 +567,7 @@ describe('provider promotion and profiles', () => {
       });
       expect(beforeAuth.unpooled).toEqual([]);
       expect(beforeAuth.combined?.[PROVIDER]).toBeUndefined();
-      expect(beforeAuth.combined?.all?.series?.capacityPoints).toBe(100);
+      expect(beforeAuth.combined?.all?.series?.capacityPoints).toBe(200);
 
       f.catalog('hub-a', entry(), entry(OTHER_PROVIDER, 'active', false));
       f.credentials.set('hub-a', [credential(PROVIDER), credential(OTHER_PROVIDER)]);
@@ -601,7 +601,7 @@ describe('provider promotion and profiles', () => {
           body: { auth_index: 'one' },
         },
       ]);
-      expect(active.combined?.all?.series?.remainingPoints).toBe(80);
+      expect(active.combined?.all?.series?.remainingPoints).toBe(160);
       expect(f.store.latestSamples().some(({ accountId }) => accountId === account?.id)).toBe(
         false
       );
@@ -654,10 +654,10 @@ describe('provider promotion and profiles', () => {
         capacityPoints: 250,
         accounts: [{ plan: { label: 'Team', known: true, capacityPoints: 250 }, resets: null }],
       });
-      expect(pooled.combined?.all?.series?.remainingPoints).toBe(230);
+      expect(pooled.combined?.all?.series?.remainingPoints).toBe(310);
       expect(pooled.combined?.[PROVIDER]?.layers?.[0].displayName).toBe('Orbit AI');
       const fiveHour = await f.dashboard('?window=five-hour');
-      expect(fiveHour.combined?.all?.series?.remainingPoints).toBe(80);
+      expect(fiveHour.combined?.all?.series?.remainingPoints).toBe(160);
       expect(fiveHour.pools.find(({ provider }) => provider === PROVIDER)?.forecastState).toBe(
         'no-limit'
       );
@@ -696,7 +696,7 @@ describe('provider promotion and profiles', () => {
         PROVIDER,
         OTHER_PROVIDER,
       ]);
-      expect(optedOut.combined?.all?.series?.remainingPoints).toBe(80);
+      expect(optedOut.combined?.all?.series?.remainingPoints).toBe(160);
     } finally {
       f.close();
     }

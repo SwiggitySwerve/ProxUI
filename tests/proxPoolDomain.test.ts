@@ -657,9 +657,9 @@ describe('Codex accounts whose provider reports only a weekly window', () => {
     expect(pool.accounts.find((a) => a.id === 'c')?.noFiveHourLimit).toBe(true);
     expect(pool.accountCount).toBe(2);
     expect(pool.eligibleCount).toBe(1);
-    expect(pool.capacityPoints).toBe(1000);
+    expect(pool.capacityPoints).toBe(2000);
     expect(pool.forecastState).not.toBe('partial');
-    expect(pool.remainingPoints).toBe(500);
+    expect(pool.remainingPoints).toBe(1000);
     expect(result.combined?.codex.series?.remainingPoints).not.toBeNull();
   });
   test('a pool of only such accounts says so instead of withholding', () => {
@@ -678,7 +678,7 @@ describe('Codex accounts whose provider reports only a weekly window', () => {
     expect(pool.accounts[0].status).toBe('ok');
     expect(pool.accounts[0].noFiveHourLimit).toBeFalsy();
     expect(pool.eligibleCount).toBe(1);
-    expect(pool.capacityPoints).toBe(1000);
+    expect(pool.capacityPoints).toBe(2000);
   });
   test('a reading with no weekly window either stays missing, not no-limit', () => {
     const empty = sample(now, 0, { window: 'weekly', remainingPercent: null });

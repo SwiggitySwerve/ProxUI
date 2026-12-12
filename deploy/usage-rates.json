@@ -712,6 +712,35 @@
         }
       ]
     },
+    "gpt-6.3-astra": {
+      "input": 8,
+      "output": 40,
+      "cache_read": 0.4,
+      "cache_write": 10,
+      "source": "D5: GPT-6.3 Astra launch (2026-12-11) kept GPT-6.2 Astra's API prices; ChatGPT account offers Fast (priority) only",
+      "updated_at_ms": 1797034922608,
+      "context_tiers": [
+        {
+          "input": 16,
+          "output": 60,
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "above_input_tokens": 272000
+        }
+      ],
+      "service_tiers": [
+        {
+          "input": 16,
+          "output": 80,
+          "cache_read": 0.8,
+          "cache_write": 20,
+          "names": [
+            "fast",
+            "priority"
+          ]
+        }
+      ]
+    },
     "gemini-4-neon-xhigh": {
       "input": 3,
       "output": 15,
