@@ -83,7 +83,9 @@ credential UI. The store owns persistence; the collector uses only public APIs.
 - Each enabled account contributes 100 quota points per base-plan unit of its
   subscription (`plans.ts`): one unit is the provider's $20 plan (Claude Pro,
   ChatGPT Plus), and plans count as the providers' published multiples (Claude
-  Max 5x/20x; ChatGPT Pro 10x, Pro 500 25x). Google AI Ultra (`g1-ultra-tier`)
+  Max 5x/20x; ChatGPT Pro 10x, Pro 500 25x). ChatGPT plans count double from the
+  GPT-6.3 Astra launch (user direction, 12 Dec 2026): Plus 2, Pro 20, Pro 500 50.
+  Google AI Ultra (`g1-ultra-tier`)
   counts 20 units, like Claude Ultra, and the lower Google AI Ultra Lite (`g1-ultra-lite-tier`)
   5, like Claude Max (user direction, 21 Nov 2026). A window's remaining percent times
   that weight gives pool points; resets restore each account to its own capacity.
