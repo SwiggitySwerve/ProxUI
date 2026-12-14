@@ -1957,8 +1957,10 @@ export class QuotaCollector {
           this.signInPlans.set(account.id, signInPlan);
           if (before === undefined || before === signInPlan) continue;
           // ChatGPT renews the sign-in when the subscription changes, long before the next
-          // scheduled read would notice; its renewal date may have moved too.
+          // scheduled read would notice; its renewal date may have moved too. A Refresh just before
+          // the renewal must not hold this read back for 20 s, with nothing to retry it.
           this.billingAttempts.delete(account.id);
+          this.accountAttempts.delete(account.id);
           if (!account.disabled) change.replanned.push(account.id);
         }
         confirmed.push(provider);

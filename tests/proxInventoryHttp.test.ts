@@ -212,13 +212,19 @@ describe('POST /v1/inventory/sync', () => {
     await a.call('/v1/inventory');
     await Bun.sleep(20);
     expect(reads('/wham/usage')).toBe(1);
+    // The row's Refresh, clicked before ChatGPT renewed the sign-in, reads the old plan.
+    await a.call('/v1/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ accountId: a.idOf('a') }),
+    });
+    expect(reads('/wham/usage')).toBe(2);
     // The upgrade: ChatGPT renews the sign-in with the new plan. The quota page polls the
     // inventory every 5 s, so the account is read then, billing included, not at the next
-    // scheduled collection (or after billing's 6 h gate).
+    // scheduled collection (or after billing's 6 h gate or the Refresh's 20 s floor).
     a.advance(6000);
     a.lists['codex-primary'] = [signedIn('promax')];
     await a.call('/v1/inventory');
-    await until(() => reads('/wham/usage') === 2 && reads('/subscriptions') === 2);
+    await until(() => reads('/wham/usage') === 3 && reads('/subscriptions') === 2);
   });
 
   test('a delete sync purges named credentials immediately; other reasons never purge', async () => {
