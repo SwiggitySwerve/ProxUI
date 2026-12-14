@@ -195,6 +195,38 @@ describe('POST /v1/inventory/sync', () => {
     expect(a.usageCalls().map((call) => call.body?.authIndex)).toEqual(['a', 'n']);
   });
 
+  test('reads an account at once when its sign-in names a different plan (an upgrade)', async () => {
+    const a = app();
+    const signedIn = (plan: string) => ({
+      ...file('codex', 'a'),
+      id_token: { chatgpt_account_id: 'chatgpt-a', plan_type: plan },
+    });
+    const reads = (fragment: string) =>
+      a.usageCalls().filter((call) => String(call.body?.url).includes(fragment)).length;
+    a.lists['codex-primary'] = [signedIn('pro')];
+    await a.call('/v1/inventory');
+    await until(() => reads('/wham/usage') === 1 && reads('/subscriptions') === 1);
+    // A sign-in renewed on the same plan is no reason to read again.
+    a.advance(30_000);
+    a.lists['codex-primary'] = [{ ...signedIn('pro'), last_refresh: 'renewed' }];
+    await a.call('/v1/inventory');
+    await Bun.sleep(20);
+    expect(reads('/wham/usage')).toBe(1);
+    // The row's Refresh, clicked before ChatGPT renewed the sign-in, reads the old plan.
+    await a.call('/v1/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ accountId: a.idOf('a') }),
+    });
+    expect(reads('/wham/usage')).toBe(2);
+    // The upgrade: ChatGPT renews the sign-in with the new plan. The quota page polls the
+    // inventory every 5 s, so the account is read then, billing included, not at the next
+    // scheduled collection (or after billing's 6 h gate or the Refresh's 20 s floor).
+    a.advance(6000);
+    a.lists['codex-primary'] = [signedIn('promax')];
+    await a.call('/v1/inventory');
+    await until(() => reads('/wham/usage') === 3 && reads('/subscriptions') === 2);
+  });
+
   test('a delete sync purges named credentials immediately; other reasons never purge', async () => {
     const a = app();
     a.lists['codex-primary'] = [file('codex', 'a'), file('codex', 'b'), file('codex', 'c')];

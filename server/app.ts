@@ -10,7 +10,7 @@ import { accountsVersion, buildAccounts } from './quota/accounts';
 import { weeklyOnlyAccountIds, withEarlierLatest } from './quota/values';
 import { buildInventory, inventoryVersion, type InventorySourceStatus } from './quota/inventory';
 import type { ClaudeUsageSnapshot } from '../src/types/quota';
-import { DAY_MS, HOUR_MS, type InventoryChange } from './quota/types';
+import { DAY_MS, HOUR_MS, type InventorySync } from './quota/types';
 import type { AgyStatusSnapshot } from './quota/agySnapshot';
 import { parsePoolProfile, parsePoolProfileKey, validProfileWindows } from './quota/poolProfiles';
 
@@ -34,7 +34,7 @@ interface CollectorState extends Omit<CollectionState, 'historyStartedAtMs'> {
   syncInventory(options?: {
     deletedNames?: readonly string[];
     instanceId?: string;
-  }): Promise<InventoryChange>;
+  }): Promise<InventorySync>;
   pollAdded(accountIds: readonly string[]): Promise<void>;
   inventorySources: readonly InventorySourceStatus[];
   inventorySyncedAtMs: number | null;
@@ -330,7 +330,7 @@ export function createHandler({
           // nothing and leaves the last known inventory in place.
           try {
             const change = await collector.syncInventory();
-            void collector.pollAdded(change.added).catch(() => {});
+            void collector.pollAdded([...change.added, ...change.replanned]).catch(() => {});
           } catch {
             console.error('Quota inventory reconcile failed');
           }
@@ -374,7 +374,7 @@ export function createHandler({
             deletedNames: parsed.reason === 'delete' ? parsed.deletedNames : [],
             ...(parsed.instanceId === undefined ? {} : { instanceId: parsed.instanceId }),
           });
-          void collector.pollAdded(change.added).catch(() => {});
+          void collector.pollAdded([...change.added, ...change.replanned]).catch(() => {});
           if (collector.inventorySources.every((source) => source.state === 'unavailable')) {
             return json({ error: 'Credential inventory is unavailable' }, 503);
           }
