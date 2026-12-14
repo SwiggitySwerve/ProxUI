@@ -48,6 +48,14 @@ export interface InventoryChange {
   purged: string[];
 }
 
+/**
+ * One inventory reconcile: membership changes plus `replanned`, accounts whose sign-in now names a
+ * different plan (an upgrade or downgrade), each worth reading at once.
+ */
+export interface InventorySync extends InventoryChange {
+  replanned: string[];
+}
+
 export interface QuotaSourceView {
   instanceId: string;
   sourceLabel: string;

@@ -87,7 +87,7 @@ describe('failed or malformed inventories', () => {
       await h.collector.syncInventory();
       h.override['codex-primary'] = response;
       const change = await h.collector.syncInventory();
-      expect(change).toEqual({ added: [], removed: [], purged: [] });
+      expect(change).toEqual({ added: [], removed: [], purged: [], replanned: [] });
       expect(h.row(h.idOf('a'))).toMatchObject({ retired: false, email: 'shared@example.test' });
       expect(
         h.collector.inventorySources.find(

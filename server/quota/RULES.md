@@ -66,6 +66,11 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   credential lists: single flight, one-second floor, outside the manual-refresh limit, never a
   usage API. Only `<name>.json` entries count. A read that fails or is malformed changes nothing.
   Reads are numbered per source, and a result older than one already applied is dropped.
+  The routes that sync give each added account one targeted read, and likewise each account
+  whose sign-in names a different plan than at the last read (Codex `id_token.plan_type`, which
+  ChatGPT renews on an upgrade or downgrade); that change also lifts the account's billing gate.
+  Without it, an upgrade waited for the next collection, which a manual refresh inside the
+  4-minute limit does not start.
 - Retiring an account clears its email, replaces its name and stamps `retiredAtMs` in the same
   transaction; coming back restores them. A credential the user deleted by name (delete sync)
   that a fresh validated inventory confirms gone is purged at once, children first. Any other

@@ -75,7 +75,7 @@ import {
   REFRESH_INTERVAL_MS,
   QUOTA_PROVIDERS,
   exhaustedReadAtMs,
-  type InventoryChange,
+  type InventorySync,
   type QuotaSample,
   type QuotaSourceView,
   type ResetReading,
@@ -169,6 +169,8 @@ interface InventoryAccount {
   account: StoredAccount;
   authIndex: string;
   chatgptAccountId: string | null;
+  /** The plan the sign-in names (Codex `id_token.plan_type`); null when it names none. */
+  signInPlan: string | null;
 }
 
 interface InventoryGroup {
@@ -264,6 +266,10 @@ function inventory(payload: unknown, provider: PoolProviderId, nowMs: number): I
       chatgptAccountId:
         isRecord(file.id_token) && boundedString(file.id_token.chatgpt_account_id, 256)
           ? file.id_token.chatgpt_account_id
+          : null,
+      signInPlan:
+        isRecord(file.id_token) && boundedString(file.id_token.plan_type, 64)
+          ? file.id_token.plan_type
           : null,
       account: {
         id,
@@ -481,6 +487,8 @@ export class QuotaCollector {
   private currentIssues: PoolDashboard['issues'] = [];
   private readonly profileAttempts = new Map<string, number>();
   private readonly billingAttempts = new Map<string, number>();
+  /** The plan each account's sign-in named at the last inventory read (`signInPlan`). */
+  private readonly signInPlans = new Map<string, string>();
   private readonly latestBilling = new Map<string, AccountBilling>();
   private readonly latestWindows = new Map<string, AccountQuotaWindow[]>();
   /** Each account's last pool samples, compared with the next poll's (`planChangeSuspected`). */
@@ -547,7 +555,7 @@ export class QuotaCollector {
   private syncRunning: Promise<void> | null = null;
   private syncQueued: {
     scopes: Map<string | undefined, Set<string>>;
-    promise: Promise<InventoryChange>;
+    promise: Promise<InventorySync>;
   } | null = null;
   private lastSyncStartedAtMs: number | null = null;
   private syncController = new AbortController();
@@ -834,13 +842,13 @@ export class QuotaCollector {
    */
   syncInventory(
     options: { deletedNames?: readonly string[]; instanceId?: string } = {}
-  ): Promise<InventoryChange> {
+  ): Promise<InventorySync> {
     const names = options.deletedNames ?? [];
     if (!this.syncRunning) return this.startSync(new Map([[options.instanceId, new Set(names)]]));
     if (!this.syncQueued) {
       const queued = {
         scopes: new Map<string | undefined, Set<string>>(),
-        promise: undefined as unknown as Promise<InventoryChange>,
+        promise: undefined as unknown as Promise<InventorySync>,
       };
       queued.promise = this.syncRunning.then(() => {
         this.syncQueued = null;
@@ -854,7 +862,7 @@ export class QuotaCollector {
     return this.syncQueued.promise;
   }
 
-  private startSync(scopes: DeleteScopes): Promise<InventoryChange> {
+  private startSync(scopes: DeleteScopes): Promise<InventorySync> {
     const run = this.runSync(scopes);
     const settled: Promise<void> = run
       .then(
@@ -868,14 +876,14 @@ export class QuotaCollector {
     return run;
   }
 
-  private async runSync(scopes: DeleteScopes): Promise<InventoryChange> {
+  private async runSync(scopes: DeleteScopes): Promise<InventorySync> {
     if (this.lastSyncStartedAtMs !== null) {
       const wait = this.lastSyncStartedAtMs + SYNC_FLOOR_MS - this.now();
       if (wait > 0) await this.sleep(wait);
     }
     this.lastSyncStartedAtMs = this.now();
     const signal = this.syncController.signal;
-    const change: InventoryChange = { added: [], removed: [], purged: [] };
+    const change: InventorySync = { added: [], removed: [], purged: [], replanned: [] };
     const fresh = new Set<string>();
     await Promise.all(
       this.collectionSources.map(async (source) => {
@@ -899,6 +907,7 @@ export class QuotaCollector {
         change.added.push(...applied.change.added);
         change.removed.push(...applied.change.removed);
         change.purged.push(...applied.change.purged);
+        change.replanned.push(...applied.change.replanned);
       })
     );
     // Accounts an earlier read already retired, whose names are no longer on disk. Purged only
@@ -929,6 +938,7 @@ export class QuotaCollector {
       this.accountAttempts.delete(id);
       this.profileAttempts.delete(id);
       this.billingAttempts.delete(id);
+      this.signInPlans.delete(id);
       this.latestBilling.delete(id);
       this.latestWindows.delete(id);
       this.latestPoolSamples.delete(id);
@@ -951,9 +961,9 @@ export class QuotaCollector {
   }
 
   /**
-   * One targeted first poll for each newly added account, one after another so a bulk upload
-   * cannot burst the provider's usage endpoint. Separate from the inventory sync, which never
-   * calls a usage API.
+   * One targeted poll for each newly added (or replanned) account, one after another so a bulk
+   * upload cannot burst the provider's usage endpoint. Separate from the inventory sync, which
+   * never calls a usage API.
    */
   async pollAdded(accountIds: readonly string[]): Promise<void> {
     for (const id of accountIds) await this.refreshAccount(id).catch(() => false);
@@ -1904,14 +1914,14 @@ export class QuotaCollector {
     deletedNames?: ReadonlySet<string>
   ): {
     pending: (InventoryAccount & { source: CollectionSource; key: string })[];
-    change: InventoryChange;
+    change: InventorySync;
     confirmed: PoolProviderId[];
   } | null {
     const id = source.instanceId ?? source.label;
     if (seq < (this.appliedInventorySeq.get(id) ?? 0)) return null;
     this.appliedInventorySeq.set(id, seq);
     const pending: (InventoryAccount & { source: CollectionSource; key: string })[] = [];
-    const change: InventoryChange = { added: [], removed: [], purged: [] };
+    const change: InventorySync = { added: [], removed: [], purged: [], replanned: [] };
     const confirmed: PoolProviderId[] = [];
     const namesBefore = new Map(
       this.store
@@ -1941,6 +1951,16 @@ export class QuotaCollector {
         change.added.push(...changed.added);
         change.removed.push(...changed.removed);
         change.purged.push(...changed.purged);
+        for (const { account, signInPlan } of accounts) {
+          if (signInPlan === null) continue;
+          const before = this.signInPlans.get(account.id);
+          this.signInPlans.set(account.id, signInPlan);
+          if (before === undefined || before === signInPlan) continue;
+          // ChatGPT renews the sign-in when the subscription changes, long before the next
+          // scheduled read would notice; its renewal date may have moved too.
+          this.billingAttempts.delete(account.id);
+          if (!account.disabled) change.replanned.push(account.id);
+        }
         confirmed.push(provider);
         this.inventoryStates.set(this.stateKey(source, provider), 'ok');
         this.currentIssues = this.currentIssues.filter(
