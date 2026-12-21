@@ -2,6 +2,8 @@
 
 Why: 27 rounds of blind review plateaued at about 8.45/10. The 6,242 reviewer notes show the same themes in every round from every reviewer, and they trace to structure, not polish: no layout system, no state model, no shared components, one 2,061-line stylesheet. These specs replace the page's structure so those themes close by construction.
 
+> **Since December 2026** the page has three layouts over one set of components (`QuotaViews.tsx`): Overview, Timeline and Side by side. They replace the Combined card and the Minimize controls that these specs describe. The state model, account details, charts and wording rules still apply to all three.
+
 | File | Covers |
 |---|---|
 | [01-findings.md](01-findings.md) | Evidence: themes, counts, root causes in the code |

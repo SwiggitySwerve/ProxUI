@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
@@ -8,40 +8,46 @@ import {
   IconSlidersHorizontal,
   IconChevronDown,
   IconChevronLeft,
+  IconColumns3,
   IconFilterAll,
+  IconRows3,
+  IconTimeline,
 } from '@/components/ui/icons';
 import type { PoolQuery } from '@/services/api/quotaPool';
 import { poolProviderViewId } from '@/domain/quotaPool/providers';
 import type { PoolProfileUpdate } from '@/domain/quotaPool/types';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useHeaderRefresh, useReportHeaderRefreshBusy } from '@/hooks/useHeaderRefresh';
-import { accountRails } from './model/accountRails';
 import { usePoolDashboard } from './usePoolDashboard';
 import { useServerAccountsPoller } from './useServerQuota';
-import { usePhoneChipLine } from './usePhoneChipLine';
-import { PoolCard } from './PoolCard';
-import { CombinedPoolCard } from './CombinedPoolCard';
-import { movePool, orderPools, poolKey, usePoolOrder } from './poolOrder';
+import { QuotaViews } from './QuotaViews';
+import { orderPools, usePoolOrder } from './poolOrder';
+import { useQuotaLayout } from './quotaLayout';
 import { PoolProviderMark } from './PoolProviderMark';
 import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
 import { DiscoveredQuota } from './DiscoveredQuota';
 import { viewRange } from './chartGeometry';
 import {
   forecastMultiplier,
+  QUOTA_LAYOUTS,
   readViewState,
   resolveViewProvider,
   sameView,
   visibleProviders,
   writeViewState,
+  type QuotaLayout,
   type QuotaViewState,
 } from './model/viewState';
-import {
-  formatPoolDate,
-  formatPoolNumber,
-  providerAccountCount,
-} from './presentation';
+import { formatPoolDate, formatPoolNumber, providerAccountCount } from './presentation';
 import { usePrivacyStore } from '@/stores/usePrivacyStore';
 import styles from './QuotaPoolPage.module.scss';
+import v from './QuotaViews.module.scss';
+
+const LAYOUT_ICONS = {
+  overview: IconRows3,
+  timeline: IconTimeline,
+  columns: IconColumns3,
+} as const;
 
 /** Points per plan (server/quota/plans.ts), listed in About so each weight reads on its own line. */
 const PLAN_WEIGHTS = [
@@ -58,31 +64,38 @@ export function QuotaPoolPage() {
   const optionsRef = useRef<HTMLDivElement>(null);
   const todayPressedRef = useRef(false);
   const headingRef = useRef<HTMLHeadingElement>(null);
-  const poolsRef = useRef<HTMLDivElement>(null);
-  const chipLine = usePhoneChipLine(poolsRef);
   const { t, i18n } = useTranslation();
   // Pool, window, measure and the two settings live in the address, so a link opens this view.
   // The view is state first, so a click repaints at once; the address follows it, and a link or
   // Back changes the view.
   const [params, setParams] = useSearchParams();
   const address = params.toString();
-  const [view, setViewState] = useState(() => readViewState(params));
-  const { provider, mode } = view;
+  const [view, setViewState] = useState(() =>
+    readViewState(params, useQuotaLayout.getState().layout)
+  );
+  const { provider, mode, layout } = view;
   const setView = (patch: Partial<QuotaViewState>) =>
     setViewState((current) => ({ ...current, ...patch }));
+  // The layout used last stays this browser's own; an address that names none keeps the one shown.
+  const setLayout = useQuotaLayout((state) => state.setLayout);
   useEffect(() => {
-    const next = readViewState(new URLSearchParams(address));
-    setViewState((current) => (sameView(current, next) ? current : next));
+    setViewState((current) => {
+      const next = readViewState(new URLSearchParams(address), current.layout);
+      return sameView(current, next) ? current : next;
+    });
   }, [address]);
-  useEffect(() => {
+  // Only a changed view writes the address. A changed address must not: this would put the view
+  // from before a link back over the one the link names.
+  const writeAddress = useEffectEvent(() =>
     setParams(
       (previous) => {
         const next = writeViewState(previous, view);
         return next.toString() === previous.toString() ? previous : next;
       },
       { replace: true }
-    );
-  }, [view, setParams]);
+    )
+  );
+  useEffect(() => writeAddress(), [view]);
   // The date offset is relative to today, so it is not shared. "Show emails" is private: it stays
   // out of the address and is one choice per browser, shared with Analytics.
   const [local, setLocal] = useState({ offsetDays: 0 });
@@ -124,14 +137,6 @@ export function QuotaPoolPage() {
   const shownPools = orderedPools.filter(
     (pool) => activeProvider === 'all' || activeProvider === poolProviderViewId(pool.provider)
   );
-  // Wide tables give the Manual resets column room for two kinds ("1 weekly · 2 Fable held") when no
-  // card has more than two limit columns; every card shares the width, so their columns line up (G11).
-  const wideResets = shownPools.every(
-    (pool) =>
-      new Set(pool.accounts.flatMap((account) => account.windows.map((limit) => limit.id))).size <= 2
-  );
-  // Every accounts table shares one set of column starts.
-  const rails = data ? accountRails(shownPools, data) : undefined;
   const providerName = (id: string) =>
     poolProviderLabel(
       t,
@@ -292,72 +297,28 @@ export function QuotaPoolPage() {
               );
             })}
           </div>
-          <div className={styles.dateNavigation}>
-            <span className={styles.dateRange}>
-              {range ? `${date(range.fromMs, true)} – ${date(range.toMs, true)}` : null}
-              {/* When already on the current range, pair "Current" with the date readout instead
-                  of trapping bare text between the two circular step buttons. */}
-              {query.offsetDays === 0 && (
-                <>
-                  <span className={styles.dateDot} aria-hidden="true">
-                    ·
-                  </span>
-                  <span
-                    className={styles.todayState}
-                    ref={focusTodayState}
-                    tabIndex={-1}
-                    title={t('quota_pool.today_current')}
-                  >
-                    {t('quota_pool.today_state')}
-                  </span>
-                </>
-              )}
-            </span>
-            <button
-              type="button"
-              className={styles.dateStep}
-              aria-label={t('quota_pool.previous')}
-              disabled={query.offsetDays <= -14}
-              onClick={() => change('offsetDays', query.offsetDays - 1)}
-            >
-              <IconChevronLeft size={18} aria-hidden="true" />
-            </button>
-            {query.offsetDays !== 0 && (
-              <button
-                type="button"
-                className={styles.today}
-                onClick={() => {
-                  todayPressedRef.current = true;
-                  change('offsetDays', 0);
-                }}
-              >
-                {t('quota_pool.today')}
-              </button>
-            )}
-            <button
-              type="button"
-              className={styles.dateStep}
-              aria-label={t('quota_pool.next')}
-              disabled={query.offsetDays >= 14}
-              onClick={() => change('offsetDays', query.offsetDays + 1)}
-            >
-              <IconChevronLeft size={18} className={styles.nextIcon} aria-hidden="true" />
-            </button>
-            {/* Phones fold the view settings behind this button, which spells out the current
-                  choices; its name is that visible text, so "Options" is the description. */}
-            <button
-              type="button"
-              ref={optionsToggleRef}
-              className={styles.optionsToggle}
-              aria-expanded={optionsOpen}
-              aria-controls="pool-view-options"
-              title={t('quota_pool.view_options')}
-              onClick={() => setOptionsOpen((open) => !open)}
-            >
-              <IconSlidersHorizontal size={16} aria-hidden="true" />
-              <span>{optionsSummary}</span>
-              <IconChevronDown className={styles.optionsChevron} size={16} aria-hidden="true" />
-            </button>
+          <div
+            className={`${styles.segment} ${v.layoutSwitch}`}
+            role="group"
+            aria-label={t('quota_pool.layout')}
+          >
+            {QUOTA_LAYOUTS.map((item) => {
+              const Icon = LAYOUT_ICONS[item];
+              return (
+                <button
+                  type="button"
+                  key={item}
+                  aria-pressed={layout === item}
+                  onClick={() => {
+                    setLayout(item);
+                    setView({ layout: item });
+                  }}
+                >
+                  <Icon size={16} aria-hidden="true" />
+                  {t(`quota_pool.layout_${item}`)}
+                </button>
+              );
+            })}
           </div>
           <fieldset className={styles.toolbar} aria-label={t('quota_pool.chart_mode')}>
             {/* Phones fold everything below into one overlay under the Options button; from 641px
@@ -454,6 +415,73 @@ export function QuotaPoolPage() {
               </div>
             </div>
           </fieldset>
+          <div className={styles.dateNavigation}>
+            <span className={styles.dateRange}>
+              {range ? `${date(range.fromMs, true)} – ${date(range.toMs, true)}` : null}
+              {/* When already on the current range, pair "Current" with the date readout instead
+                  of trapping bare text between the two circular step buttons. */}
+              {query.offsetDays === 0 && (
+                <>
+                  <span className={styles.dateDot} aria-hidden="true">
+                    ·
+                  </span>
+                  <span
+                    className={styles.todayState}
+                    ref={focusTodayState}
+                    tabIndex={-1}
+                    title={t('quota_pool.today_current')}
+                  >
+                    {t('quota_pool.today_state')}
+                  </span>
+                </>
+              )}
+            </span>
+            <button
+              type="button"
+              className={styles.dateStep}
+              aria-label={t('quota_pool.previous')}
+              disabled={query.offsetDays <= -14}
+              onClick={() => change('offsetDays', query.offsetDays - 1)}
+            >
+              <IconChevronLeft size={18} aria-hidden="true" />
+            </button>
+            {query.offsetDays !== 0 && (
+              <button
+                type="button"
+                className={styles.today}
+                onClick={() => {
+                  todayPressedRef.current = true;
+                  change('offsetDays', 0);
+                }}
+              >
+                {t('quota_pool.today')}
+              </button>
+            )}
+            <button
+              type="button"
+              className={styles.dateStep}
+              aria-label={t('quota_pool.next')}
+              disabled={query.offsetDays >= 14}
+              onClick={() => change('offsetDays', query.offsetDays + 1)}
+            >
+              <IconChevronLeft size={18} className={styles.nextIcon} aria-hidden="true" />
+            </button>
+            {/* Phones fold the view settings behind this button, which spells out the current
+                  choices; its name is that visible text, so "Options" is the description. */}
+            <button
+              type="button"
+              ref={optionsToggleRef}
+              className={styles.optionsToggle}
+              aria-expanded={optionsOpen}
+              aria-controls="pool-view-options"
+              title={t('quota_pool.view_options')}
+              onClick={() => setOptionsOpen((open) => !open)}
+            >
+              <IconSlidersHorizontal size={16} aria-hidden="true" />
+              <span>{optionsSummary}</span>
+              <IconChevronDown className={styles.optionsChevron} size={16} aria-hidden="true" />
+            </button>
+          </div>
         </div>
       )}
       {!state.connected && (
@@ -576,123 +604,24 @@ export function QuotaPoolPage() {
               />
             </div>
           </div>
-          <div className={styles.loading} aria-busy="true" data-skeleton-row="card">
-            <div className={styles.loadingHead}>
-              <h2>{t('quota_pool.combined_usage')}</h2>
-              <Skeleton className={styles.loadingToggle} rounded={999} inert />
-            </div>
-            {/* The combined card has a label-above-value headline in a number card, matching loaded cards. */}
-            <div className={styles.combinedLead}>
-              <div className={`${styles.loadingHero} ${styles.loadingHeroCard}`}>
-              <span className={styles.loadingNumber}>
-                <Skeleton width={150} height={14} rounded={4} />
-                <Skeleton width={180} height={42} rounded={8} />
-              </span>
-              </div>
-              <div className={styles.loadingLeadBars}>
-                {[0, 1, 2].map((index) => (
-                  <Skeleton key={index} height="100%" rounded={8} />
-                ))}
-              </div>
-            </div>
-            <Skeleton height={168} rounded={8} />
-          </div>
-          {/* One placeholder per provider card, in the card's own order: headline and facts,
-              chart, then the first account rows. */}
-          {(['claude', 'codex'] as const).map((item) => (
-            <div key={item} className={styles.loading} aria-hidden="true" inert>
-              <div className={styles.loadingIdentity}>
-                <h2 className={styles.loadingTitle}>
-                  <PoolProviderMark provider={item} />
-                  {t(`quota_pool.${item}`)}
-                </h2>
-                {/* The account count and status chip; wide screens put the action pills on this row too. */}
-                <Skeleton className={styles.loadingCount} rounded={4} />
-                <Skeleton className={styles.loadingChip} rounded={999} />
-                <span className={styles.loadingPills}>
-                  <Skeleton className={styles.loadingPill} rounded={999} />
-                  <Skeleton className={styles.loadingPill} rounded={999} />
-                </span>
-              </div>
-              {/* The loaded header's two cards: the number with Now docked under it, then Forecast (G12). */}
-              <div className={styles.loadingStats} data-rate={mode !== 'remaining' || undefined}>
-                <span className={styles.loadingCard}>
-                  <span className={styles.loadingNumber}>
-                    <Skeleton width={140} height={14} rounded={4} />
-                    <Skeleton width={170} height={42} rounded={8} />
-                  </span>
-                  <span className={styles.loadingFact}>
-                    <Skeleton width={84} height={10} rounded={4} />
-                    <Skeleton width={128} height={16} rounded={4} />
-                  </span>
-                </span>
-                <span className={styles.loadingCard}>
-                  <Skeleton className={styles.loadingCardTitle} width={64} height={12} rounded={4} />
-                  {[0, 1, 2].map((index) => (
-                    <span key={index} className={styles.loadingFact}>
-                      <Skeleton width={84} height={10} rounded={4} />
-                      <Skeleton width={128} height={16} rounded={4} />
-                    </span>
-                  ))}
-                </span>
-              </div>
-              {/* Phones: the action pills follow the facts, right above the chart, as the loaded card's do (G11). */}
-              <span className={styles.loadingPillsBelow}>
-                <Skeleton className={styles.loadingPill} rounded={999} />
-                <Skeleton className={styles.loadingPill} rounded={999} />
-              </span>
-              <Skeleton height={120} rounded={8} />
-              <div className={styles.loadingRows}>
-                {[0, 1].map((index) => (
-                  <Skeleton key={index} height={36} rounded={8} />
-                ))}
-              </div>
-            </div>
-          ))}
+          <LayoutSkeleton layout={layout} />
         </>
       )}
-      {data && shownPools.length > 0 && (
-        <CombinedPoolCard
-          pools={shownPools}
-          dashboard={data}
-          provider={activeProvider}
-          mode={mode}
-          savedData={state.error || state.refreshError}
-          onRefresh={() => void refresh()}
-        />
-      )}
-      <div
-        ref={poolsRef}
-        className={styles.pools}
-        aria-busy={state.loading}
-        data-chip-line={chipLine || undefined}
-        data-wide-resets={wideResets || undefined}
-      >
-        {data &&
-          shownPools.map((pool, index, shown) => (
-            <PoolCard
-              key={poolKey(pool)}
-              onRefresh={refreshPool}
-              pool={pool}
-              dashboard={data}
-              mode={mode}
-              reveal={query.reveal}
-              savedData={state.error || state.refreshError}
-              rails={rails}
-              move={
-                activeProvider === 'all' && shown.length > 1
-                  ? {
-                      up:
-                        index > 0 ? () => setOrder(movePool(shown, poolKey(pool), -1)) : undefined,
-                      down:
-                        index < shown.length - 1
-                          ? () => setOrder(movePool(shown, poolKey(pool), 1))
-                          : undefined,
-                    }
-                  : undefined
-              }
-            />
-          ))}
+      <div className={styles.pools} aria-busy={state.loading}>
+        {data && shownPools.length > 0 && (
+          <QuotaViews
+            layout={layout}
+            pools={shownPools}
+            dashboard={data}
+            provider={activeProvider}
+            mode={mode}
+            reveal={query.reveal}
+            savedData={state.error || state.refreshError}
+            onRefresh={refreshPool}
+            onRefreshAll={() => void refresh()}
+            onReorder={activeProvider === 'all' ? setOrder : undefined}
+          />
+        )}
         {data &&
           data.pools.length === 0 &&
           !data.awaitingAuth?.length &&
@@ -749,6 +678,46 @@ export function QuotaPoolPage() {
           </>
         )}
       </footer>
+    </div>
+  );
+}
+
+/** The layout's own shape while its data loads, so the page doesn't rearrange itself. */
+function LayoutSkeleton({ layout }: { layout: QuotaLayout }) {
+  const rows = (count: number, height: number) =>
+    Array.from({ length: count }, (_, index) => (
+      <Skeleton key={index} height={height} rounded={8} />
+    ));
+  if (layout === 'columns')
+    return (
+      <div className={styles.pools} aria-busy="true" data-skeleton-row="card">
+        <div className={`${v.card} ${v.skeleton}`}>{rows(1, 40)}</div>
+        <div className={v.columns}>
+          {[0, 1, 2].map((index) => (
+            <div key={index} className={`${v.card} ${v.skeleton}`}>
+              <Skeleton width={140} height={24} rounded={6} />
+              {rows(1, 160)}
+              {rows(3, 22)}
+              {rows(1, 64)}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
+  return (
+    <div className={styles.pools} aria-busy="true" data-skeleton-row="card">
+      {layout === 'overview' && (
+        <div className={`${v.card} ${v.brief}`}>
+          <div className={v.skeleton}>
+            <Skeleton width="80%" height={30} rounded={6} />
+            {rows(1, 90)}
+          </div>
+          <div className={v.skeleton}>{rows(5, 22)}</div>
+        </div>
+      )}
+      <div className={`${v.card} ${v.skeleton}`}>
+        {layout === 'timeline' ? rows(4, 120) : rows(8, 36)}
+      </div>
     </div>
   );
 }

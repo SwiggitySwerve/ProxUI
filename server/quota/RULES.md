@@ -246,8 +246,8 @@ history-only layers stop at their recorded history without plotting forecast ali
 excluded from projected spread bands. Signed drain plots Total and provider traces directly across
 an explicit zero baseline in points/h.
 
-Minimize controls shrink the plot only; the account roster is unchanged (a
-behaviour change, user-approved 2026-11-05). Completion polling reads dashboard status every second
+Overview, Timeline and Side by side draw the same payload; a layout never changes a number.
+Completion polling reads dashboard status every second
 while collection is running, without requesting additional collections.
 
 - Reset claims (`POST /v1/resets/claim`, `claims.ts`) are the server's source of truth for

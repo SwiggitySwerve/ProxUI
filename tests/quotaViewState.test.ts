@@ -5,6 +5,7 @@ import {
   readViewState,
   writeViewState,
 } from '../src/features/quotaPool/model/viewState';
+import { useQuotaLayout } from '../src/features/quotaPool/quotaLayout';
 
 describe('quota view state in the address', () => {
   test('an empty address is the default view', () => {
@@ -13,13 +14,24 @@ describe('quota view state in the address', () => {
   test('reads every allowed value and ignores anything else', () => {
     expect(
       readViewState(
-        new URLSearchParams('provider=codex&window=five-hour&mode=burn&lookback=6&future=0.5')
+        new URLSearchParams(
+          'layout=columns&provider=codex&window=five-hour&mode=burn&lookback=6&future=0.5'
+        )
       )
-    ).toEqual({ provider: 'codex', window: 'five-hour', mode: 'burn', lookback: 6, future: 0.5 });
+    ).toEqual({
+      layout: 'columns',
+      provider: 'codex',
+      window: 'five-hour',
+      mode: 'burn',
+      lookback: 6,
+      future: 0.5,
+    });
     // Malformed values fall back to the default.
     expect(
       readViewState(
-        new URLSearchParams('provider=Gemini!&window=daily&mode=x&lookback=24&future=9&offset=3')
+        new URLSearchParams(
+          'layout=grid&provider=Gemini!&window=daily&mode=x&lookback=24&future=9&offset=3'
+        )
       )
     ).toEqual(DEFAULT_VIEW_STATE);
     expect(readViewState(new URLSearchParams('future=0')).future).toBe(0);
@@ -40,6 +52,7 @@ describe('quota view state in the address', () => {
   });
   test('round-trips every view', () => {
     const view = {
+      layout: 'timeline',
       provider: 'claude',
       window: 'weekly',
       mode: 'drain',
@@ -47,6 +60,21 @@ describe('quota view state in the address', () => {
       future: 0,
     } as const;
     expect(readViewState(writeViewState(new URLSearchParams(), view))).toEqual(view);
+  });
+});
+
+describe('the layout toggle', () => {
+  test('an address without a layout opens the one used last; one that names a layout wins', () => {
+    expect(readViewState(new URLSearchParams('mode=burn'), 'timeline').layout).toBe('timeline');
+    expect(readViewState(new URLSearchParams('layout=columns'), 'timeline').layout).toBe('columns');
+    // A layout this version doesn't know is the default, not whichever was used last.
+    expect(readViewState(new URLSearchParams('layout=grid'), 'timeline').layout).toBe('overview');
+  });
+  test('Overview is the default, and a choice replaces it', () => {
+    expect(useQuotaLayout.getState().layout).toBe('overview');
+    useQuotaLayout.getState().setLayout('timeline');
+    expect(useQuotaLayout.getState().layout).toBe('timeline');
+    useQuotaLayout.getState().setLayout('overview');
   });
 });
 

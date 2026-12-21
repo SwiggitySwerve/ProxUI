@@ -288,6 +288,26 @@ export function IconRows3({ size = 20, ...props }: IconProps) {
   );
 }
 
+export function IconColumns3({ size = 20, ...props }: IconProps) {
+  return (
+    <svg {...baseSvgProps} width={size} height={size} {...props}>
+      <rect width="18" height="18" x="3" y="3" rx="2" />
+      <path d="M9 3v18" />
+      <path d="M15 3v18" />
+    </svg>
+  );
+}
+
+export function IconTimeline({ size = 20, ...props }: IconProps) {
+  return (
+    <svg {...baseSvgProps} width={size} height={size} {...props}>
+      <path d="M3 6h9" />
+      <path d="M8 12h9" />
+      <path d="M13 18h8" />
+    </svg>
+  );
+}
+
 export function IconLayoutDashboard({ size = 20, ...props }: IconProps) {
   return (
     <svg {...baseSvgProps} width={size} height={size} {...props}>

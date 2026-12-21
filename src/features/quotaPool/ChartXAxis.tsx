@@ -8,8 +8,8 @@ interface ChartXAxisProps {
   toMs: number;
   x: (atMs: number) => number;
   frame: { left: number; right: number; top: number; bottom: number };
-  /** Baseline of the date labels. */
-  labelY: number;
+  /** Baseline of the date labels; without one the axis is lines only. */
+  labelY?: number;
   /** Whole-hour ticks (ranges up to a couple of days) instead of a label per day. */
   hourly: boolean;
   /** Most hour ticks to draw; day labels are thinned by their measured width instead. */
@@ -53,7 +53,7 @@ export function ChartXAxis({
     // Widths change with the labels shown (range, locale, mode) and the font size (plot width).
   }, [widths, fromMs, toMs, locale, hourly, tickCount, frame.right]);
   // Dates first, so an hour label never crowds one out.
-  const candidates = [...days, ...hours].map((at) => {
+  const candidates = (labelY === undefined ? [] : [...days, ...hours]).map((at) => {
     const text = formatPoolTick(at, locale, hourly && !dayStarts.has(at));
     // Until the label is measured, guess; a measured width replaces it before the first paint.
     return { at, text, px: x(at), width: widths[at] ?? text.length * 7 };

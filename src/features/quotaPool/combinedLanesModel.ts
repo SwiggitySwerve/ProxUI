@@ -461,7 +461,6 @@ export function shouldUsePercentScale({
   laneSets,
   focusKeys,
   hasFocus,
-  requireAllLanesPlotted = false,
 }: {
   isRemaining: boolean;
   totalSeries: Pick<PoolTrace, 'capacityPoints'> | undefined;
@@ -473,8 +472,6 @@ export function shouldUsePercentScale({
   }[];
   focusKeys: ReadonlySet<string>;
   hasFocus: boolean;
-  /** True when minimized without Total so every listed provider trace must render on one scale. */
-  requireAllLanesPlotted?: boolean;
 }): boolean {
   if (!isRemaining) return false;
   const hasRemaining = (samples: readonly ChartSample[]) =>
@@ -492,7 +489,6 @@ export function shouldUsePercentScale({
   const anyValuedMissingCap = laneSets.some(
     (set) => !(set.lane.capacityPoints > 0) && hasRemaining(set.visibleSamples)
   );
-  if (requireAllLanesPlotted && anyValuedMissingCap) return false;
   const anyValuedHasCap =
     (totalHasValues && totalSeries!.capacityPoints > 0) ||
     laneSets.some((set) => set.lane.capacityPoints > 0 && hasRemaining(set.visibleSamples));
@@ -645,17 +641,15 @@ export interface PlotBox {
 /** Constant-height single plot frame that scales cleanly to any provider count. */
 export function computeHybridFrame({
   width,
-  minimized,
   leftChars,
   rightChars = 0,
 }: {
   width: number;
-  minimized: boolean;
   leftChars: number;
   rightChars?: number;
 }): PlotBox {
   const narrow = width < 600;
-  const height = minimized ? 160 : narrow ? 216 : 244;
+  const height = narrow ? 216 : 244;
   const left = Math.max(narrow ? 42 : 48, Math.ceil(leftChars * 8.2) + 14);
   const rightMargin = rightChars > 0 ? Math.max(46, Math.ceil(rightChars * 7.6) + 14) : 12;
   const right = Math.max(left + 80, width - rightMargin);

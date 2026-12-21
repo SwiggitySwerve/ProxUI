@@ -1,6 +1,12 @@
 import { describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { createElement } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
+import i18n from '../src/i18n';
+import type { PoolAccount, PoolDashboard } from '../src/domain/quotaPool/types';
+import { AccountRow } from '../src/features/quotaPool/AccountRow';
+import { QUOTA_LAYOUTS } from '../src/features/quotaPool/model/viewState';
 import {
   findPoolResetFile,
   heldExpiries,
@@ -234,24 +240,26 @@ describe('pool row sign-in expiry', () => {
 
 describe('pool card reads the sign-in state it shows', () => {
   const card = readFileSync('src/features/quotaPool/PoolCard.tsx', 'utf8');
-  const css = readFileSync('src/features/quotaPool/QuotaPoolPage.module.scss', 'utf8');
+  const hook = readFileSync('src/features/quotaPool/usePoolSignIn.ts', 'utf8');
+  const details = readFileSync('src/features/quotaPool/AccountDetails.tsx', 'utf8');
   test('a newly failing account re-reads a credential list that may be cached from before', () => {
     // ensureLoaded keeps a cached list, and the poll only notices added or removed credentials.
-    expect(card).toContain('useCredentialInventoryStore.getState().refresh();');
-    expect(card).toContain('}, [sourceOwnerId, errorIds]);');
-    expect(card).not.toContain('ensureLoaded(sourceOwner)');
+    expect(hook).toContain('useCredentialInventoryStore.getState().refresh();');
+    expect(hook).toContain('}, [sourceOwnerId, errorIds]);');
+    expect(hook).not.toContain('ensureLoaded(sourceOwner)');
   });
   test("signing in again starts the provider's sign-in on this page, on the pool's own hub", () => {
     const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
     const signIn = read('../src/features/quotaPool/PoolSignIn.tsx');
     const pendingTab = read('../src/features/quotaPool/usePendingTab.ts');
     const flows = read('../src/features/oauth/hooks/useOAuthFlows.ts');
-    expect(card).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
+    expect(hook).toContain("sourceView?.status === 'ready' ? sourceView.session : null");
     // The click names the expired account's credential, so the hub replaces exactly that file,
     // on the hub that holds it (browser check: tests/browser/signInAgain.browser.ts).
-    expect(card).toContain('onClick={() => startSignIn(signInSession, account.id)}');
-    expect(card).toContain('const authIndex = signInExpiredIds.get(accountId);');
-    expect(card).toContain('targetAuthIndex={signIn.authIndex}');
+    expect(card).toContain('onSignIn={start && (() => start(account.id))}');
+    expect(hook).toContain('const authIndex = expired.get(accountId);');
+    expect(hook).toContain('targetAuthIndex: request.authIndex,');
+    expect(card).toContain('{signIn.active && <PoolSignIn {...signIn.active} />}');
     expect(signIn).toContain('void flows.startAuth(card.id, targetAuthIndex);');
     // The card's action is always bound to one credential; another account is OAuth Login's.
     expect(signIn).toContain('targetAuthIndex: string;');
@@ -261,7 +269,7 @@ describe('pool card reads the sign-in state it shows', () => {
     );
     // The click opens the provider's tab itself (so it is not blocked) and cuts its opener; a tab
     // still blank is closed when the card goes or its hub session changes.
-    expect(card).toContain('const signInTab = usePendingTab(signInSession);');
+    expect(hook).toContain('const tab = usePendingTab(session);');
     expect(pendingTab).toContain("const opened = window.open('', '_blank');");
     expect(pendingTab).toContain('if (opened) opened.opener = null;');
     expect(pendingTab).toContain('useEffect(() => closeAny, [scope, closeAny]);');
@@ -271,7 +279,7 @@ describe('pool card reads the sign-in state it shows', () => {
     // Each tab is bound to its click, so an older attempt never loads or closes a newer one's.
     expect(pendingTab).toContain('if (tab.current?.key !== key) return null;');
     // A click made on a hub session that has since dropped is never replayed.
-    expect(card).toContain('{signIn && signInCard && signIn.session === signInSession && (');
+    expect(hook).toContain('request && card && request.session === session');
     expect(signIn).toContain('<SourceDestination session={props.session}>');
     // Only a sign-in still waiting for the same credential is reopened; anything else starts again.
     expect(signIn).toContain(
@@ -280,15 +288,51 @@ describe('pool card reads the sign-in state it shows', () => {
     expect(signIn).toContain('if (state.url) tab.load(attemptOf.current, state.url);');
     expect(signIn).toContain("else if (state.status === 'error') tab.close(attemptOf.current);");
     // Without a built-in sign-in or a ready hub, it still opens OAuth Login on that hub.
-    expect(card).toContain("to={oauthPath(pool.instanceId ?? '')}");
+    expect(details).toContain("to={oauthPath(pool.instanceId ?? '')}");
   });
-  test('the status line stays visible on an expired sign-in row at every width', () => {
-    expect(card).toContain('data-signin-expired={signInExpiredIds.has(account.id) || undefined}');
-    // Phones hide the line when the block says a window is unavailable; wide tables when a cell does.
-    expect(css).toContain("&[data-status='error']:not([data-signin-expired]) .accountStatus,");
-    expect(css).toContain(
-      ".pool .account[data-unavailable-cell] {\n    &[data-status='error']:not([data-signin-expired]),"
-    );
-    expect(css).not.toContain("&[data-status='error'] .accountStatus");
+  test('an expired sign-in is said on the row in every layout', async () => {
+    await i18n.changeLanguage('en');
+    const at = Date.UTC(2026, 10, 1);
+    const account = {
+      id: 'opaque-expired',
+      label: 'Claude 1',
+      disabled: false,
+      status: 'error',
+      observedAtMs: at,
+      remainingPercent: null,
+      resetAtMs: null,
+      burnPointsPerHour: null,
+      emptyAtMs: null,
+      plan: { label: 'Max', capacityPoints: 2000, known: true },
+      windows: [],
+      resets: null,
+    } as PoolAccount;
+    for (const layout of QUOTA_LAYOUTS) {
+      const row = (expired: boolean) =>
+        renderToStaticMarkup(
+          createElement(
+            AccountRow,
+            {
+              account,
+              dashboard: {
+                nowMs: at,
+                fromMs: at - 1,
+                toMs: at + 1,
+                window: 'weekly',
+              } as PoolDashboard,
+              layout,
+              name: 'Claude 1',
+              countedId: null,
+              noLimitLabel: 'No weekly limit',
+              expired,
+              open: false,
+              onToggle: () => {},
+            },
+            null
+          )
+        );
+      expect(row(true)).toContain(i18n.t('quota_pool.signin_expired'));
+      expect(row(false)).not.toContain(i18n.t('quota_pool.signin_expired'));
+    }
   });
 });

@@ -5,6 +5,7 @@ import i18n from '../src/i18n';
 import type { PoolDashboard, PoolPoint, QuotaPool } from '../src/domain/quotaPool/types';
 import { PoolCard } from '../src/features/quotaPool/PoolCard';
 import { CombinedLanesChart } from '../src/features/quotaPool/CombinedLanesChart';
+import { quotaBrief } from '../src/features/quotaPool/model/quotaBrief';
 import { poolChip } from '../src/features/quotaPool/model/poolChip';
 
 const point = (atMs: number, remainingPoints: number): PoolPoint => ({
@@ -77,8 +78,10 @@ describe('a retired source', () => {
     expect(markup).toContain('No longer collected: this source was retired.');
     expect(markup).not.toContain('Withheld');
     expect(markup).not.toContain('some eligible accounts have no current quota data');
-    expect(markup).not.toContain('data-group="forecast"');
-    expect(markup).not.toContain('Reporting');
+    // Neither a run-out date nor a rate: it has a history but no future.
+    expect(markup).not.toContain('Not before');
+    expect(markup).toMatch(/data-cell="runs">.*?Unavailable/);
+    expect(markup).toMatch(/data-cell="burn"><span>[^<]*<\/span><\/span>/);
     // Nothing it holds counts toward a total.
     expect(markup).not.toContain('counts toward total');
   });
@@ -94,20 +97,35 @@ describe('a retired source', () => {
     });
     expect(markup).toContain('Not collected');
     expect(markup).not.toContain('of 0');
-    expect(markup).not.toContain('data-group="now"');
+    expect(markup).not.toContain('0.0%');
   });
 
-  test('held resets cached on its account never bring back a coverage count', async () => {
-    await i18n.changeLanguage('en');
+  test('it adds nothing to the page headline: no shortage, reset, event or manual reset', () => {
     const resets = {
       available: 1,
-      usable: 0,
+      usable: 1,
       blocker: null,
-      nextExpiryAtMs: null,
+      nextExpiryAtMs: 900,
+      expiries: [900],
       observedAtMs: 300,
     };
-    const markup = card({ ...retired, accounts: [{ ...account, resets }] });
-    expect(markup).not.toContain('Reporting');
+    const brief = quotaBrief(
+      [
+        {
+          ...retired,
+          poolEmptyAtMs: 600,
+          resets: [{ atMs: 700, gainPoints: 10 }],
+          accounts: [{ ...account, resets }],
+        },
+      ],
+      dashboard
+    );
+    expect(brief).toEqual({
+      shortages: [],
+      forecast: false,
+      events: [],
+      resets: { usable: 0, held: 0, expiring: null },
+    });
   });
 
   test('a failed refresh keeps its chip as history only', async () => {
@@ -136,7 +154,7 @@ describe('a retired source', () => {
     });
     expect(markup).not.toContain('History only');
     expect(markup).toContain('Withheld');
-    expect(markup).toContain('data-group="forecast"');
+    expect(markup).toContain('No current quota data from 1 of 2 accounts');
   });
 
   test('its chip is neutral and has an icon of its own', () => {

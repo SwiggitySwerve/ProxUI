@@ -21,8 +21,8 @@ const shoot = async (page: Page, name: string, focus?: Locator) => {
   await page.screenshot({ path: join(dir, `${name}.png`) });
 };
 
-/** The Claude pool's section on Quota Management, where carol's held resets show. */
-const claudePool = (page: Page): Locator => page.getByText('Claude · Claude / Claude Code');
+/** The Claude pool on Quota Management, where carol's held resets show. */
+const claudePool = (page: Page): Locator => page.getByRole('article', { name: /^Claude/ });
 
 const goto = async (page: Page, hash: string) => {
   await page.evaluate((target) => void (window.location.hash = target), hash);
@@ -63,6 +63,7 @@ test('a Fable reset claimed on Auth Files shows on Quota and Quota Management wi
 
   // Quota Management still shows the server's pre-claim reading: one Fable reset held.
   await goto(page, '/quota');
+  await claudePool(page).locator('summary', { hasText: '1 usable' }).click();
   await expect(page.getByRole('main')).toContainText('1 Fable');
   await shoot(page, '3-quota-management-before-claim', claudePool(page));
 
@@ -88,7 +89,8 @@ test('a Fable reset claimed on Auth Files shows on Quota and Quota Management wi
   // shows that new reading: no resets held, her week refilled.
   expect(flow.proxRequests.filter((request) => request === 'POST refresh')).toHaveLength(1);
   await goto(page, '/quota');
-  await expect(page.getByRole('main')).not.toContainText('1 Fable');
+  await expect(claudePool(page).locator('details').first()).toBeVisible();
+  await expect(claudePool(page).locator('summary', { hasText: '1 usable' })).toHaveCount(0);
   await expect(page.getByRole('main')).toContainText('95.0%');
   await shoot(page, '6-quota-management-after-claim', claudePool(page));
 });

@@ -35,7 +35,11 @@ import { createPoolResource } from '../src/features/quotaPool/poolResource';
 import { createPoolSessionObserver } from '../src/features/quotaPool/poolSession';
 import { useAuthStore } from '../src/stores/useAuthStore';
 import { PoolCard } from '../src/features/quotaPool/PoolCard';
-import { CombinedPoolCard } from '../src/features/quotaPool/CombinedPoolCard';
+import { AccountDetails } from '../src/features/quotaPool/AccountDetails';
+import { AllPoolsRow } from '../src/features/quotaPool/QuotaLedger';
+import { QuotaViews } from '../src/features/quotaPool/QuotaViews';
+import { countedLimit } from '../src/features/quotaPool/model/countedLimit';
+import { poolTotal } from '../src/features/quotaPool/model/poolTotal';
 import { CombinedLanesChart } from '../src/features/quotaPool/CombinedLanesChart';
 import { ChartXAxis } from '../src/features/quotaPool/ChartXAxis';
 import { PoolTracePaths } from '../src/features/quotaPool/PoolTracePaths';
@@ -109,6 +113,39 @@ const dashboard: PoolDashboard = {
   issues: [],
   pools: [pool],
 };
+/** The whole page below the controls, in the default layout. */
+const overview = (
+  pools: QuotaPool[],
+  shown: PoolDashboard = { ...dashboard, pools },
+  mode: 'remaining' | 'burn' = 'remaining'
+) =>
+  renderToStaticMarkup(
+    createElement(QuotaViews, {
+      layout: 'overview',
+      pools,
+      dashboard: shown,
+      provider: 'all',
+      mode,
+      reveal: false,
+      savedData: false,
+      onRefresh: () => {},
+      onRefreshAll: () => {},
+    })
+  );
+/** What opening an account's row shows. */
+const opened = (account: QuotaPool['accounts'][number], shown = dashboard) =>
+  renderToStaticMarkup(
+    createElement(AccountDetails, {
+      account,
+      pool,
+      dashboard: shown,
+      name: account.label,
+      countedId: countedLimit({ ...pool, accounts: [account] }, shown),
+      expired: false,
+      onSignIn: null,
+      onRefresh: () => {},
+    })
+  );
 const query: PoolQuery = {
   window: 'weekly',
   lookback: 3,
@@ -1424,32 +1461,33 @@ describe('combined lanes chart model & rendering', () => {
     };
     // Mirrors server/quota/combined.ts clearing every layer's projected (or recorded) array when
     // one member is stale/partial or fails inventory.
-    const markup = renderToStaticMarkup(
-      createElement(CombinedPoolCard, {
-        pools: [claude, staleCodex],
-        dashboard: {
-          ...dashboard,
-          combined: {
-            all: {
-              unavailableReason: null,
-              series: {
-                ...pool,
-                forecastState: 'stale',
-                remainingPoints: null,
-                recorded: [],
-                projected: [],
-                resets: [],
-              },
-              layers: [
-                { ...claude, recorded: [], projected: [] },
-                { ...staleCodex, recorded: [], projected: [] },
-              ],
-            },
+    const shown: PoolDashboard = {
+      ...dashboard,
+      combined: {
+        all: {
+          unavailableReason: null,
+          series: {
+            ...pool,
+            forecastState: 'stale',
+            remainingPoints: null,
+            recorded: [],
+            projected: [],
+            resets: [],
           },
+          layers: [
+            { ...claude, recorded: [], projected: [] },
+            { ...staleCodex, recorded: [], projected: [] },
+          ],
         },
-        provider: 'all',
+      },
+    };
+    const markup = renderToStaticMarkup(
+      createElement(AllPoolsRow, {
+        facts: poolTotal([claude, staleCodex], shown, 'all'),
+        dashboard: shown,
         mode: 'remaining',
         savedData: false,
+        defaultOpen: true,
       })
     );
     const claudeStart = markup.indexOf('data-series="legacy:claude"');
@@ -1463,7 +1501,7 @@ describe('combined lanes chart model & rendering', () => {
     expect(markup).toContain('data-total-reset-tick="claude"');
   });
 
-  test('a single eligible provider with a server Total renders neutral Total + reset ticks in expanded and minimized views, but keeps its lane when Total is empty', async () => {
+  test('a single eligible provider with a server Total renders neutral Total + reset ticks but keeps its lane when Total is empty', async () => {
     await i18n.changeLanguage('en');
     const claude = {
       ...pool,
@@ -1472,14 +1510,13 @@ describe('combined lanes chart model & rendering', () => {
       projected: [point(500, 120), point(800, 90), point(800, 190)],
       resets: [{ atMs: 800, gainPoints: 100 }],
     };
-    for (const minimized of [false, true]) {
+    {
       const markup = renderToStaticMarkup(
         createElement(CombinedLanesChart, {
           lanes: [claude],
           totalSeries: claude,
           dashboard,
           mode: 'remaining',
-          minimized,
         })
       );
       expect(markup).toContain('data-series="total"');
@@ -1502,25 +1539,10 @@ describe('combined lanes chart model & rendering', () => {
         totalSeries: emptyTotal,
         dashboard,
         mode: 'remaining',
-        minimized: false,
       })
     );
     expect(expandedWithEmptyTotal).toContain('data-series="total"');
     expect(expandedWithEmptyTotal).toContain('data-series="legacy:claude"');
-    // When minimized hides provider lanes and Total itself has no trace, the chart shows
-    // "No observations in this range" and omits the Projected legend even though the hidden
-    // lane has recorded/projected data.
-    const minimizedWithEmptyTotal = renderToStaticMarkup(
-      createElement(CombinedLanesChart, {
-        lanes: [claude, { ...claude, provider: 'codex' }],
-        totalSeries: emptyTotal,
-        dashboard,
-        mode: 'remaining',
-        minimized: true,
-      })
-    );
-    expect(minimizedWithEmptyTotal).toContain('No observations in this range');
-    expect(minimizedWithEmptyTotal).not.toContain('>Projected<');
   });
 
   test('buildLaneStops excludes clipping boundary neighbors outside the visible range and resolveStopIndex survives refreshes and clears out-of-range pins', () => {
@@ -1674,96 +1696,6 @@ describe('combined lanes chart model & rendering', () => {
     expect(markup).toContain('140\u00a0points');
     expect(markup).not.toContain('/ 0');
     expect(markup.slice(markup.indexOf('data-series="total"'))).toContain('<path ');
-  });
-
-  test('minimizing an ambiguous-source chart retains compact provider traces even at 5+ providers in Smart mode', async () => {
-    await i18n.changeLanguage('en');
-    const claude = {
-      ...pool,
-      provider: 'claude' as const,
-      instanceId: 'hub-a',
-      sourceLabel: 'Hub A',
-      recorded: [point(100, 160), point(500, 120)],
-      projected: [point(500, 120), point(900, 80)],
-      resets: [],
-    };
-    const codex = {
-      ...pool,
-      provider: 'claude' as const,
-      instanceId: 'hub-b',
-      sourceLabel: 'Hub B',
-      recorded: [point(100, 180), point(500, 150)],
-      projected: [point(500, 150), point(900, 110)],
-      resets: [],
-    };
-    const markup = renderToStaticMarkup(
-      createElement(CombinedLanesChart, {
-        lanes: [claude, codex],
-        totalSeries: undefined,
-        dashboard,
-        mode: 'remaining',
-        minimized: true,
-      })
-    );
-    expect(markup).toContain('viewBox="0 0 1000 160"');
-    expect(markup).not.toContain('data-provider-card=');
-    expect(markup).not.toContain('No observations in this range');
-    expect(markup).toContain('data-series="hub-a:claude"');
-    expect(markup).toContain('data-series="hub-b:claude"');
-    expect(markup).toContain('Claude · Hub A');
-    expect(markup).toContain('Claude · Hub B');
-
-    // Five providers minimized with Total withheld must keep independent colored lines (not an unlabeled spread band).
-    const fiveNoTotal = ['claude', 'codex', 'antigravity', 'kimi', 'orbit-ai'].map((provider) => ({
-      ...pool,
-      provider,
-      recorded: [point(100, 160), point(500, 120)],
-      projected: [point(500, 120), point(900, 80)],
-      resets: [],
-    }));
-    const minimizedFive = renderToStaticMarkup(
-      createElement(CombinedLanesChart, {
-        lanes: fiveNoTotal,
-        totalSeries: undefined,
-        dashboard,
-        mode: 'remaining',
-        minimized: true,
-      })
-    );
-    expect(minimizedFive).not.toContain('data-spread-band="true"');
-    expect(minimizedFive.match(/data-emphasis="quiet"/g)).toHaveLength(5);
-
-    // Minimizing an ambiguous-source chart mixing live and zero-capacity providers falls back to
-    // points so every provider listed in the legend actually renders its recorded trace.
-    const mixedMinimized = renderToStaticMarkup(
-      createElement(CombinedLanesChart, {
-        lanes: [
-          claude,
-          {
-            ...pool,
-            provider: 'codex' as const,
-            instanceId: 'hub-b',
-            capacityPoints: 0,
-            historyOnly: true as const,
-            recorded: [point(100, 140), point(500, 90)],
-            projected: [],
-            resets: [],
-          },
-        ],
-        totalSeries: undefined,
-        dashboard,
-        mode: 'remaining',
-        minimized: true,
-      })
-    );
-    expect(mixedMinimized).toContain('data-scale="points"');
-    expect(mixedMinimized).toContain('data-series="hub-a:claude"');
-    expect(mixedMinimized).toContain('data-series="hub-b:codex"');
-    expect(mixedMinimized.slice(mixedMinimized.indexOf('data-series="hub-b:codex"'))).toContain(
-      '<path '
-    );
-    expect(mixedMinimized).not.toContain('Total line');
-    expect(mixedMinimized).not.toContain('provider cards');
   });
 
   test('Smart mode falls back to quiet lines at 5+ providers in rate views, partial views, and uncovered tails', async () => {
@@ -1921,7 +1853,6 @@ describe('combined lanes chart model & rendering', () => {
     expect(long).toMatch(/<label[^>]*><span[^>]*>Sort<\/span><select/);
     // The low chip uses one stable noun phrase across off and on states ("Limit below 20% (N)").
     expect(long).toMatch(/<button[^>]*aria-pressed="false"[^>]*>[\s\S]*?Limit below 20% \(1\)/);
-    expect(long).toContain('data-large="true"');
     const short = render(3);
     expect(short).not.toContain('type="search"');
     expect(short).not.toContain('Lowest limit remaining first');
@@ -1968,23 +1899,29 @@ describe('combined lanes chart model & rendering', () => {
     );
     expect(markup).toContain('Name A–Z');
     expect(markup).not.toContain('Default order');
+    expect(markup.indexOf('Roster A')).toBeGreaterThan(-1);
     expect(markup.indexOf('Roster A')).toBeLessThan(markup.indexOf('Roster B'));
     expect(markup.indexOf('Roster B')).toBeLessThan(markup.indexOf('Roster J'));
   });
-  test('every view groups the one measured fact as Now beside the Forecast', async () => {
+  test('every layout gives the balance beside the rate, whichever of them is the headline', async () => {
     await i18n.changeLanguage('en');
-    const card = (shown: QuotaPool, mode: 'remaining' | 'burn') =>
+    const card = (layout: 'timeline' | 'columns', mode: 'remaining' | 'burn' | 'drain') =>
       renderToStaticMarkup(
-        createElement(PoolCard, { pool: shown, dashboard, mode, reveal: false })
+        createElement(PoolCard, { pool, dashboard, layout, mode, reveal: false })
       );
-    // Remaining: the burn rate is the measured fact; the headline is the balance.
-    expect(card(pool, 'remaining')).toMatch(/<p>Now<\/p><dl><div><dt>Burn rate \(3h\)<\/dt>/);
-    // Rate views: the headline is the rate, so the balance is the one fact Now holds, label over value.
-    expect(card(pool, 'burn')).toMatch(
-      /<p[^>]*>Now<\/p><dl[^>]*><div><dt>Weekly remaining<\/dt><dd>73 <small>of 200 points<\/small><\/dd><\/div><\/dl>/
+    expect(card('timeline', 'remaining')).toMatch(
+      /<strong>73<\/strong> <small>of 200 points · 3\/h<\/small>/
     );
-    // A withheld forecast with no burn rate has nothing measured to add, so Now is left out.
-    expect(card({ ...pool, burnPointsPerHour: null }, 'remaining')).not.toContain('<p>Now</p>');
+    expect(card('timeline', 'burn')).toMatch(
+      /<strong>3<\/strong> <small>points\/h · 73 of 200 points<\/small>/
+    );
+    expect(card('columns', 'remaining')).toMatch(
+      /<strong>36\.5%<\/strong> <small>73 of 200 points<\/small>/
+    );
+    // Drain is net of resets, so the burn rate stays in the facts beside the balance.
+    expect(card('columns', 'drain')).toMatch(/<strong>-2<\/strong> <small>points\/h<\/small>/);
+    expect(card('columns', 'drain')).toMatch(/<dt>Burn rate \(3h\)<\/dt><dd>3 /);
+    expect(card('columns', 'drain')).toMatch(/<dt>Weekly remaining<\/dt><dd>73 /);
   });
   test('the latest reading names its value unless the card already shows it', async () => {
     await i18n.changeLanguage('en');
@@ -2037,14 +1974,13 @@ describe('pool presentation', () => {
       })
     );
     expect(markup).toContain('Weekly quota remaining');
-    expect(markup).toContain('Forecast ready');
-    expect(markup).not.toContain('>Ready<');
-    const accounts = markup.slice(markup.search(/<section[^>]*aria-labelledby="[^"]+-accounts"/));
+    // Ready is the normal state, so the card doesn't announce it.
+    expect(markup).not.toContain('Forecast ready');
+    const accounts = markup.slice(markup.indexOf('aria-label="Claude · Accounts"'));
     expect(accounts).toContain('Claude account 1');
     // Every limit percentage carries one decimal, so a column of them lines up.
     expect(accounts).toContain('73.0%');
-    expect(markup.indexOf('<svg')).toBeLessThan(markup.indexOf('Claude account 1'));
-    expect(markup).not.toMatch(/<details[^>]*forecast/);
+    expect(markup.indexOf('role="img"')).toBeLessThan(markup.indexOf('Claude account 1'));
     expect(markup).not.toMatch(/<details[^>]*\bopen[\s=>]/);
   });
 
@@ -2086,46 +2022,21 @@ describe('pool presentation', () => {
     expect(geometry.segments(false, b)[0]).toContain(' L');
   });
 
-  test('minimized charts preserve scale and data; combined rate charts omit forecasts', () => {
-    const normal = fitChartFrame(1000);
-    const small = fitChartFrame(1000, false, true);
-    expect(small.height).toBeLessThan(normal.height);
-    const samples = chartSamples(pool.recorded, pool.projected, 'drain');
-    const full = chartGeometry(samples, 'drain', 200, 0, 1000, normal);
-    const compact = chartGeometry(samples, 'drain', 200, 0, 1000, small);
-    expect([compact.min, compact.max]).toEqual([full.min, full.max]);
+  test('combined rate charts omit forecasts and reset keys', () => {
     const markup = renderToStaticMarkup(
       createElement(CombinedLanesChart, {
         lanes: [pool, { ...pool, provider: 'codex' }],
         totalSeries: { ...pool, capacityPoints: 400 },
         dashboard,
         mode: 'drain',
-        minimized: true,
       })
     );
     expect(markup).not.toContain('stroke-dasharray');
-    expect(markup).toContain('viewBox="0 0 1000 160"');
     expect(markup).toContain('points/h');
-    // Minimized drain hides lanes and omits provider reset tick keys because drain has no resets.
     expect(markup).toContain('data-series="total"');
-    expect(markup).not.toContain('data-series="claude"');
-    expect(markup).not.toContain('Scheduled reset:');
-    // Minimized remaining renders provider keys as vertical reset ticks alongside the Total plot.
-    const minimizedRemaining = renderToStaticMarkup(
-      createElement(CombinedLanesChart, {
-        lanes: [
-          { ...pool, provider: 'claude', resets: [{ atMs: 800, gainPoints: 80 }] },
-          { ...pool, provider: 'codex', resets: [{ atMs: 850, gainPoints: 40 }] },
-        ],
-        totalSeries: { ...pool, capacityPoints: 400 },
-        dashboard,
-        mode: 'remaining',
-        minimized: true,
-      })
-    );
-    expect(minimizedRemaining).toContain('Scheduled reset:');
-    expect(minimizedRemaining).toContain('Claude');
-    expect(minimizedRemaining).toContain('Codex');
+    // Drain has no resets.
+    expect(markup).not.toContain('data-total-reset-tick');
+    expect(markup).not.toContain('Scheduled reset');
   });
 
   test('dense forecast dots cannot fill the dashed line, while isolated forecasts remain visible', () => {
@@ -2183,37 +2094,31 @@ describe('pool presentation', () => {
     expect(chart(860)).toMatch(leader);
   });
 
-  test('a wide reset cell names itself and measures its held line against the column', async () => {
+  test('a manual-resets cell names itself and gives what is held when that is more', async () => {
     await i18n.changeLanguage('en');
-    const day = 86_400_000;
-    const later = Date.now() + day;
-    const kinds = ['session', 'weekly', 'fable'] as const;
-    const holder = {
-      ...pool.accounts[0],
-      resets: {
-        available: 3,
-        usable: 2,
-        blocker: null,
-        kinds: [...kinds],
-        expiries: kinds.map((_, index) => later + index * day),
-        nextExpiryAtMs: later,
-        observedAtMs: 500,
-      },
+    const row = (resets: QuotaPool['accounts'][number]['resets']) =>
+      renderToStaticMarkup(
+        createElement(PoolCard, {
+          pool: { ...pool, accounts: [{ ...pool.accounts[0], resets }] },
+          dashboard,
+          mode: 'remaining',
+          reveal: false,
+        })
+      ).match(/data-cell="manual">([\s\S]*?)<\/summary>/)?.[1] ?? '';
+    const held = {
+      available: 3,
+      usable: 2,
+      blocker: null,
+      nextExpiryAtMs: null,
+      observedAtMs: 500,
     };
-    const markup = renderToStaticMarkup(
-      createElement(PoolCard, {
-        pool: { ...pool, accounts: [holder] },
-        dashboard,
-        mode: 'remaining',
-        reveal: false,
-      })
-    );
-    // The column heading is hidden from screen readers, so the cell leads with its own label. The
-    // held line starts with the kinds; a hidden copy lets the browser swap in "3 held" when they
-    // don't fit the column (the capture checks that in English and Russian).
-    expect(markup).toMatch(
-      /<span>Manual resets <\/span><span data-usable="true">2 usable<\/span><small>(?:(?!<\/small>).)*1 5-hour(?:(?!<\/small>).)*<\/small><span aria-hidden="true">(?:(?!<\/span><\/span>).)*1 Fable/
-    );
+    // The column heading is hidden from screen readers, so the cell leads with its own label.
+    expect(row(held)).toMatch(/^<span>Manual resets <\/span><span>2 usable<\/span><small>3 held/);
+    expect(row({ ...held, usable: 3 })).not.toContain('held');
+    expect(row({ ...held, available: 0, usable: 0 })).toContain('None');
+    // An account that reports no resets is not one that has none.
+    expect(row(null)).toContain('Not reported');
+    expect(row(null)).not.toContain('None');
   });
 
   test('uses server capacity and missing predictions without exposing hidden emails', async () => {
@@ -2222,24 +2127,21 @@ describe('pool presentation', () => {
       createElement(PoolCard, { pool, dashboard, mode: 'remaining', reveal: false })
     );
     expect(markup).toContain('of 200 points');
-    expect(markup).toContain('Not reported');
     expect(markup).toContain('Total and forecast unavailable');
     expect(markup).toContain('Claude account 1');
-    expect(markup).toContain('Max 20x · 2,000 points');
-    // Every reported limit is listed under its account; low ones are flagged.
-    expect(markup).toContain('aria-label="Limits"');
-    expect(markup).toMatch(
-      /<li data-limit-id="five-hour" data-low="true"[^>]*><span>5-hour remaining<\/span>[\s\S]*?<strong><span><span><span aria-hidden="true">[\s\S]*?<\/span><span>Low<\/span><\/span>[\s\S]*?<span>12.0%<\/span>/
+    expect(markup).toContain('Max 20x');
+    // The row flags its lowest limit; the icon has a word for screen readers.
+    expect(markup).toMatch(/5-hour<\/span> <span data-low="true"><svg[\s\S]*?Low <\/span>12\.0%/);
+    // Every reported limit is listed in the opened row.
+    const details = opened(pool.accounts[0]);
+    expect(details).toContain('aria-label="Limits"');
+    expect(details).toMatch(
+      /<li data-limit-id="five-hour"[^>]*><span>5-hour<\/span><span data-low/
     );
-    // The visible word is the accessible text: no second, hidden "Low" beside it.
-    expect(markup.match(/>Low</g)).toHaveLength(1);
-    expect(markup).toMatch(
-      /<li data-limit-id="seven-day-opus" data-low="false"[^>]*><span>[^<]*Opus[^<]*<\/span>[\s\S]*?64.0%/
+    expect(details).toMatch(
+      /<li data-limit-id="seven-day-opus"[^>]*><span>[^<]*Opus[^<]*<\/span><span>64\.0%/
     );
-    // Accounts start collapsed (numbers only); one control expands the whole section.
-    expect(markup).toMatch(
-      /<button type="button"[^>]*aria-expanded="false"[^>]*>Expand all<\/button>/
-    );
+    // Accounts start collapsed.
     expect(markup).not.toMatch(/<details[^>]* open=""/);
     expect(markup).not.toContain('private@example.test');
     // The chart itself is inspected by pointer or arrow keys; no separate slider.
@@ -2255,58 +2157,51 @@ describe('pool presentation', () => {
     );
     expect(revealed).toContain('private@example.test');
   });
-  test('a combined total withheld for partial data says why, as the provider cards do', async () => {
+  test('a total withheld for partial data says why, with the one Refresh now', async () => {
     await i18n.changeLanguage('en');
     const series = { ...pool, forecastState: 'partial' as const, remainingPoints: null };
-    const markup = renderToStaticMarkup(
-      createElement(CombinedPoolCard, {
-        pools: [pool],
-        dashboard: {
-          ...dashboard,
-          combined: {
-            all: { series, layers: [{ ...series, provider: 'claude' }], unavailableReason: null },
-          },
-        },
-        provider: 'all',
-        mode: 'remaining',
-        savedData: false,
-        onRefresh: () => {},
-      })
-    );
+    const markup = overview([pool, { ...pool, provider: 'codex' }], {
+      ...dashboard,
+      combined: {
+        all: { series, layers: [{ ...series, provider: 'claude' }], unavailableReason: null },
+      },
+    });
     // The value slot says the total is withheld, so it never passes for a value.
-    expect(markup).toContain('<strong><span>Withheld</span></strong>');
-    expect(markup).toContain('<p>Weekly quota remaining</p>');
+    expect(markup).toContain('<dt>Weekly quota remaining</dt><dd><strong><span>Withheld</span>');
     expect(markup).toContain('some eligible accounts have no current quota data');
-    // The notice offers the same next step as the provider cards.
-    expect(markup).toMatch(/quota data\.<\/span><button type="button">Refresh now<\/button><\/p>/);
+    expect(markup.match(/Refresh now/g)).toHaveLength(1);
   });
-  test('an ambiguous total omits the Total plot, shows independent lanes, and keeps its reason with no dropdown', async () => {
+  test('an ambiguous total is not summed and keeps its reason, in every layout', async () => {
     await i18n.changeLanguage('en');
-    const markup = renderToStaticMarkup(
-      createElement(CombinedPoolCard, {
-        pools: [
-          { ...pool, instanceId: 'alpha', sourceLabel: 'Alpha' },
-          { ...pool, instanceId: 'beta', sourceLabel: 'Beta' },
-        ],
-        dashboard: {
-          ...dashboard,
-          combined: { all: { series: null, unavailableReason: 'ambiguous-sources' } },
-        },
-        provider: 'all',
-        mode: 'remaining',
-        savedData: false,
-      })
-    );
-    expect(markup).toContain('role="img"');
-    expect(markup).toContain('may share accounts');
-    expect(markup).toContain('<strong><span>Not summed</span></strong>');
-    expect(markup).not.toContain('<select');
-    expect(markup).not.toContain('data-series="total"');
-    expect(markup).toContain('Claude · Alpha');
-    expect(markup).toContain('Claude · Beta');
-    expect(markup).toMatch(/may share accounts[^<]*<\/p>/);
+    const pools = [
+      { ...pool, instanceId: 'alpha', sourceLabel: 'Alpha' },
+      { ...pool, instanceId: 'beta', sourceLabel: 'Beta' },
+    ];
+    for (const layout of ['overview', 'timeline', 'columns'] as const) {
+      const markup = renderToStaticMarkup(
+        createElement(QuotaViews, {
+          layout,
+          pools,
+          dashboard: {
+            ...dashboard,
+            combined: { all: { series: null, unavailableReason: 'ambiguous-sources' } },
+          },
+          provider: 'all',
+          mode: 'remaining',
+          reveal: false,
+          savedData: false,
+          onRefresh: () => {},
+          onRefreshAll: () => {},
+        })
+      );
+      expect(markup).toContain('Not summed');
+      expect(markup).toMatch(/may share accounts[^<]*<\/p>/);
+      // Two pools of one provider are told apart by their source.
+      expect(markup).toContain('<small> · Alpha</small>');
+      expect(markup).toContain('<small> · Beta</small>');
+    }
   });
-  test('the limit that feeds the pool is marked, not repeated as another column', async () => {
+  test('the limit that feeds the pool is marked in the opened row, and not listed as another limit', async () => {
     await i18n.changeLanguage('en');
     const weekly = {
       id: 'seven-day',
@@ -2314,24 +2209,29 @@ describe('pool presentation', () => {
       remainingPercent: 73,
       resetAtMs: 900,
     };
+    const account = { ...pool.accounts[0], windows: [...pool.accounts[0].windows, weekly] };
+    const shown: PoolDashboard = {
+      ...dashboard,
+      poolProfiles: [
+        {
+          provider: 'claude',
+          instanceId: pool.instanceId ?? '',
+          windows: { weekly: 'seven-day', fiveHour: 'five-hour' },
+        } as unknown as NonNullable<PoolDashboard['poolProfiles']>[number],
+      ],
+    };
     const markup = renderToStaticMarkup(
       createElement(PoolCard, {
-        pool: {
-          ...pool,
-          accounts: [{ ...pool.accounts[0], windows: [...pool.accounts[0].windows, weekly] }],
-        },
-        dashboard,
+        pool: { ...pool, accounts: [account] },
+        dashboard: shown,
         mode: 'remaining',
         reveal: false,
       })
     );
-    expect(markup).toContain(
-      '<span data-counted="true">Weekly remaining<small>counts toward total</small></span>'
-    );
-    // The column heading, the row's own limit and the phone note ("Weekly remaining counts toward total")
-    // name it once each; the section heading doesn't repeat it and the table has no duplicate balance column.
-    expect(markup.match(/Weekly remaining/g)).toHaveLength(3);
-    expect(markup).toContain('Weekly remaining counts toward total');
+    expect(opened(account)).toMatch(/Weekly<small>counts toward total<\/small>/);
+    const limits = markup.match(/data-cell="limits">([\s\S]*?)data-cell="manual"/)?.[1] ?? '';
+    expect(limits).toContain('5-hour');
+    expect(limits).not.toContain('Weekly');
   });
   test('a low balance is marked on the row as well as on its limit', async () => {
     await i18n.changeLanguage('en');
@@ -2343,7 +2243,7 @@ describe('pool presentation', () => {
         reveal: false,
       })
     );
-    expect(markup).toMatch(/<strong data-low="true">.*?<span>Low<\/span>.*?12.0%/);
+    expect(markup).toMatch(/data-cell="left">.*?<span data-low="true">.*?<span>Low <\/span>12\.0%/);
   });
   test('accounts without a 5-hour limit say so in their rows and are not counted as missing', async () => {
     await i18n.changeLanguage('en');
@@ -2367,11 +2267,9 @@ describe('pool presentation', () => {
         reveal: false,
       })
     );
-    // The row carries it (G11): no pool fact repeats it, and the account is not "missing".
+    // The row carries it, and the account is not "missing".
     expect(markup).toContain('<span>No 5-hour limit</span>');
-    expect(markup).not.toContain('With a 5-hour limit');
-    expect(markup).not.toContain('Reporting');
-    expect(markup).not.toContain('loaded ·');
+    expect(markup).not.toContain('No current 5-hour quota data');
   });
   test('a pool with no 5-hour limit at all says so, without a points scale or an empty chart', async () => {
     await i18n.changeLanguage('en');
@@ -2405,10 +2303,10 @@ describe('pool presentation', () => {
       expect(markup).not.toContain('of 0 points');
       expect(markup).not.toContain('No observations in this range');
       // No chart, so no control for one.
-      expect(markup).not.toContain('Minimize graph');
+      expect(markup).not.toContain('<button');
     }
   });
-  test('a partial pool counts the accounts missing data and offers to show them; the combined card offers one refresh', async () => {
+  test('a partial pool counts the accounts missing data and offers to show them; the page offers one refresh', async () => {
     await i18n.changeLanguage('en');
     const missing = {
       ...pool.accounts[0],
@@ -2431,34 +2329,27 @@ describe('pool presentation', () => {
       'No current quota data from 1 of 2 accounts, so the total is withheld.'
     );
     expect(markup).toMatch(/<button[^>]*>Show affected accounts<\/button>/);
-    expect(markup.match(/<p role="status"[^>]*>[\s\S]*?<\/p>/)?.[0]).not.toContain('gra•••er');
-    // The page has one "Refresh now", on the combined card; pool notices only name the cause.
+    expect(markup.match(/<div role="status"[^>]*>[\s\S]*?<\/div>/)?.[0]).not.toContain('gra•••er');
+    // The page has one "Refresh now", beside the total; pool notices only name the cause.
     expect(markup).not.toContain('Refresh now');
-    // The forecast is withheld: its dash-only stats are not shown, Next reset stays.
-    expect(markup).not.toContain('Pool empty');
-    expect(markup).toContain('Next reset');
-    const combined = renderToStaticMarkup(
-      createElement(CombinedPoolCard, {
-        pools: [partial],
-        dashboard: {
-          ...dashboard,
-          combined: {
-            all: {
-              series: partial,
-              layers: [{ ...partial, provider: 'claude' }],
-              unavailableReason: null,
-            },
-          },
-        },
-        provider: 'all',
-        mode: 'remaining',
-        savedData: false,
-        onRefresh: () => {},
-      })
+    // The forecast is withheld, and says so instead of leaving a blank.
+    expect(markup).toMatch(
+      /data-cell="runs"><span>Runs out <\/span><span><span[^>]*>—<\/span><span>Unavailable/
     );
+    const combined = overview([partial], {
+      ...dashboard,
+      combined: {
+        all: {
+          series: partial,
+          layers: [{ ...partial, provider: 'claude' }],
+          unavailableReason: null,
+        },
+      },
+    });
     expect(combined).toContain(
       'No current quota data from 1 of 2 accounts, so the total is withheld.'
     );
+    // One pool shown: its note and the total's would offer the same refresh, so only one does.
     expect(combined.match(/Refresh now/g)).toHaveLength(1);
   });
   test('an estimated combined total still says it uses last readings, with Refresh now', async () => {
@@ -2471,25 +2362,16 @@ describe('pool presentation', () => {
       estimatedCount: 1,
       accounts: [stale, ...pool.accounts.slice(1)],
     };
-    const combined = renderToStaticMarkup(
-      createElement(CombinedPoolCard, {
-        pools: [estimated],
-        dashboard: {
-          ...dashboard,
-          combined: {
-            all: {
-              series: estimated,
-              layers: [{ ...estimated, provider: 'claude' }],
-              unavailableReason: null,
-            },
-          },
+    const combined = overview([estimated], {
+      ...dashboard,
+      combined: {
+        all: {
+          series: estimated,
+          layers: [{ ...estimated, provider: 'claude' }],
+          unavailableReason: null,
         },
-        provider: 'all',
-        mode: 'remaining',
-        savedData: false,
-        onRefresh: () => {},
-      })
-    );
+      },
+    });
     expect(combined).toContain(
       'No recent reading from 1 of 1 accounts, so the total uses their last readings.'
     );
@@ -2513,8 +2395,10 @@ describe('pool presentation', () => {
         reveal: false,
       })
     );
-    expect(markup).toMatch(/>Current<\/span> <b[^>]*>1<\/b>/);
-    expect(markup).toMatch(/>Stale<\/span> <b[^>]*>1<\/b>/);
+    expect(markup).toContain('No recent reading from 1 of 2 accounts');
+    expect(markup).not.toContain('No current quota data from');
+    // Only the stale row says when it was read.
+    expect(markup.match(/Last read/g)).toHaveLength(1);
   });
   test('a forecast beyond the range says when the range ends', async () => {
     await i18n.changeLanguage('en');
@@ -2526,7 +2410,7 @@ describe('pool presentation', () => {
         reveal: false,
       })
     );
-    expect(markup).toMatch(/<dt>Pool empty<\/dt><dd>Not before [^<]+<\/dd>/);
+    expect(markup).toMatch(/data-cell="runs">.*?<span>Not before [^<]+<\/span>/);
   });
   test('rate views date the remaining-quota forecast like the Remaining view', async () => {
     await i18n.changeLanguage('en');
@@ -2544,7 +2428,7 @@ describe('pool presentation', () => {
           mode,
           reveal: false,
         })
-      ).match(/<dt>Pool empty<\/dt><dd>([^<]+)<\/dd>/)?.[1];
+      ).match(/data-cell="runs">.*?<span>(Not before [^<]+)<\/span>/)?.[1];
     expect(emptyFact('remaining')).toBeDefined();
     expect(emptyFact('drain')).toBe(emptyFact('remaining'));
   });
@@ -2565,9 +2449,8 @@ describe('pool presentation', () => {
     );
     expect(markup.match(/<details/g)).toHaveLength(25);
     expect(markup).toContain('Show 5 more');
-    expect(markup).toContain('25 of 30 shown');
   });
-  test('a limit an account does not have keeps its column and says why', async () => {
+  test('a limit an account does not have keeps its place in the opened row and says why', async () => {
     await i18n.changeLanguage('en');
     const ultra = {
       ...pool.accounts[0],
@@ -2575,20 +2458,12 @@ describe('pool presentation', () => {
       noFiveHourLimit: true,
       windows: pool.accounts[0].windows.filter((limit) => limit.id !== 'five-hour'),
     };
-    const markup = renderToStaticMarkup(
-      createElement(PoolCard, {
-        pool: { ...pool, accounts: [pool.accounts[0], ultra] },
-        dashboard,
-        mode: 'remaining',
-        reveal: false,
-      })
+    expect(opened(ultra)).toMatch(
+      /<li data-limit-id="five-hour" data-missing="true"><span>5-hour<\/span><span>No 5-hour limit<\/span>/
     );
-    expect(markup).toMatch(
-      // An aria-hidden spacer may follow the reason: wide tables use it to start the reason at the bars.
-      /<li data-limit-id="five-hour" data-missing="true"[^>]*><span>5-hour remaining<\/span><em>No 5-hour limit<\/em>(?:<strong aria-hidden="true">(?:(?!<\/li>).)*<\/strong>)?<\/li>/
-    );
+    expect(opened(pool.accounts[0])).not.toContain('data-missing');
   });
-  test('every forecast state gets one chip shape with its own icon, and Ready is neutral', async () => {
+  test('every forecast state but Ready gets one chip shape with its own icon', async () => {
     await i18n.changeLanguage('en');
     const chip = (forecastState: QuotaPool['forecastState'], savedData = false) => {
       const markup = renderToStaticMarkup(
@@ -2603,7 +2478,7 @@ describe('pool presentation', () => {
       const match = markup.match(/<span[^>]*data-chip-icon="([^"]+)"[^>]*data-tone="([^"]+)"/);
       return match ? { icon: match[1], tone: match[2] } : null;
     };
-    expect(chip('ready')).toEqual({ icon: 'check', tone: 'neutral' });
+    expect(chip('ready')).toBeNull();
     expect(chip('partial')).toEqual({ icon: 'partial', tone: 'warning' });
     expect(chip('stale')).toEqual({ icon: 'stale', tone: 'warning' });
     expect(chip('collecting')).toEqual({ icon: 'collecting', tone: 'neutral' });
@@ -2629,12 +2504,10 @@ describe('pool presentation', () => {
     expect(markup).not.toContain('Saved observation');
     expect(markup).not.toContain('Forecast ready');
     expect(markup).not.toContain('>Current<');
-    // Rate views keep the balance as the Now group's fact.
-    expect(markup).toContain('<dt>Weekly remaining</dt><dd>73 <small>of 200 points</small></dd>');
+    // Rate views keep the balance beside the rate.
+    expect(markup).toContain('36.5%');
     expect(markup).toContain('of 200 points');
-    // Rates carry their unit on the number line.
-    expect(markup).toContain('3<small> points/h</small>');
-    expect(markup).not.toContain('· Recorded');
+    expect(markup).toMatch(/data-cell="burn"><span>[^<]*<\/span>3</);
   });
 
   test('absent projections have no projected legend or implied depletion estimate', async () => {
@@ -2648,8 +2521,8 @@ describe('pool presentation', () => {
       })
     );
     expect(markup).not.toContain('>Projected<');
-    expect(markup).toContain('Not reported');
-    expect(markup).not.toContain('Not in this range');
+    // The pool gives no date; its accounts' own forecasts still say "Not before reset".
+    expect(markup).not.toMatch(/Not before (?!reset)/);
   });
 
   test('rate chart excludes future reset/empty markers and projection legend', async () => {
@@ -2679,8 +2552,8 @@ describe('pool presentation', () => {
       })
     );
     // The value slot says the total is withheld, so it never passes for a value.
-    expect(markup).toContain('<strong><span>Withheld</span></strong>');
-    expect(markup).toContain('<p>Weekly quota remaining</p>');
+    expect(markup).toMatch(/Weekly quota remaining <\/span><span>Withheld<\/span>/);
+    expect(markup).not.toContain('0.0%');
     expect(markup).toContain('Collecting history');
     expect(markup).toContain('No observations in this range');
   });
