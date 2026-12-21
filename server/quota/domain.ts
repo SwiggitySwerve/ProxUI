@@ -121,6 +121,12 @@ function bridged(before: QuotaSample, after: QuotaSample): boolean {
 }
 
 /**
+ * The largest rise within one reset cycle that is still the provider's own jitter (percent of the
+ * window). Gemini's balance bounces by up to about 1.5; the smallest real refill recorded is 14.
+ */
+const JITTER_PERCENT = 2;
+
+/**
  * Only measured intervals count. A gap within one reset cycle (`bridged`) counts as its average;
  * a gap across a reset or a rise never becomes fabricated consumption. An interval that began
  * before the lookback counts only its share inside it. With
@@ -172,13 +178,16 @@ export function measuredRates(
       current.resetAtMs !== null &&
       sameResetCycle(previous.resetAtMs, current.resetAtMs) &&
       previous.resetAtMs > current.observedAtMs;
-    if (sameCycle && delta >= 0) {
+    // A small rise takes back the dip it follows, so a balance that bounces in place burns nothing;
+    // a larger one is a refill, which never offsets use.
+    const rise = current.remainingPercent - previous.remainingPercent;
+    if (sameCycle && rise <= JITTER_PERCENT) {
       burn += delta;
       burnSpan += elapsed * share;
     }
   }
   return {
-    burn: burnSpan >= MIN_RATE_SPAN_MS ? (burn * HOUR_MS) / burnSpan : null,
+    burn: burnSpan >= MIN_RATE_SPAN_MS ? (Math.max(0, burn) * HOUR_MS) / burnSpan : null,
     drain: netSpan >= MIN_RATE_SPAN_MS ? (net * HOUR_MS) / netSpan : null,
   };
 }

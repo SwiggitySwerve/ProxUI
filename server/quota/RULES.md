@@ -184,7 +184,9 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   an account joins it at its first stored sample, so adding an account never
   turns the pool's earlier history unknown.
 - Burn is measured depletion per hour within matching reset cycles, excluding
-  increasing balances and intervals longer than 15 minutes. At least ten
+  refills and intervals longer than 15 minutes. A rise of at most 2% of the window
+  within a cycle (`JITTER_PERCENT`) is the provider's jitter, not a refill: it takes back the
+  dip before it, so a balance that bounces in place burns nothing. At least ten
   minutes of eligible observations within the selected lookback are required.
   Drain is signed net depletion, including observed replenishment. A pool's
   rates, current and recorded, sum the rates its accounts have measured (the
