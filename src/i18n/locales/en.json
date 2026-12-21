@@ -2807,6 +2807,7 @@
     "burn_definition": "Burn rate counts usage only.",
     "history_since": "History since",
     "last_refresh": "Last collection attempt",
+    "account_count_one": "{{count}} account",
     "account_count": "{{count}} accounts",
     "of_capacity": "of {{capacity}} points",
     "pool_empty": "Pool empty",

@@ -32,7 +32,7 @@ import { metricField, type ChartMode } from './chartGeometry';
 import { DAY_MS } from '@/utils/time/durations';
 import { useNow } from '@/hooks/useNow';
 import type { AccountResets } from '@/domain/quotaPool/types';
-import { laneOf, poolWindowId } from '@/domain/quotaWindows/lanes';
+import { laneOf } from '@/domain/quotaWindows/lanes';
 import { profileWindowId } from '@/domain/quotaWindows/normalized';
 import { isBuiltInPoolProvider } from '@/domain/quotaPool/providers';
 import { heldResetKinds, wasSpent, type ResetKindCount } from './resetAccounts';
@@ -52,6 +52,7 @@ import { PoolGraph } from './PoolGraph';
 import { PoolGraphToggle } from './PoolGraphToggle';
 import { PoolProviderMark } from './PoolProviderMark';
 import { poolProviderLabel, poolProviderStyle, quotaWindowLabel } from './providerPresentation';
+import { accountRails, countedLimit, type AccountRails } from './model/accountRails';
 import { poolChip, type PoolChipIcon } from './model/poolChip';
 import { sortAccounts, type AccountSort } from './model/accountOrder';
 import { formatPoolDate, formatPoolNumber, formatPoolPercent, isLowQuota } from './presentation';
@@ -217,6 +218,7 @@ export function PoolCard({
   reveal,
   savedData = false,
   move,
+  rails,
   onRefresh = () => {},
 }: {
   onRefresh?: (accountId?: string) => void;
@@ -227,6 +229,8 @@ export function PoolCard({
   savedData?: boolean;
   /** Reorder controls; a missing direction (first or last card) is not drawn. */
   move?: { up?: () => void; down?: () => void };
+  /** The columns every accounts table on the page shares; a card alone uses its own. */
+  rails?: AccountRails;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -413,6 +417,7 @@ export function PoolCard({
     if (limit.id === 'seven-day-opus') return t('quota_pool.weekly_opus_remaining');
     return quotaWindowLabel(t, limit);
   };
+  const pageRails = rails ?? accountRails([pool], dashboard);
   const query = rosterQuery.trim().toLowerCase();
   const matchingAccounts = pool.accounts.filter(
     (account) => !query || accountName(account).toLowerCase().includes(query)
@@ -442,9 +447,7 @@ export function PoolCard({
   }, []);
   // The pool balance is the sample of one limit (server/quota/collector.ts): the 5-hour
   // limit, or the provider's weekly one. Mark that column instead of repeating it.
-  const countedLimitId = isBuiltInPoolProvider(pool.provider)
-    ? poolWindowId(pool.provider, dashboard.window)
-    : profile && profileWindowId(profile, dashboard.window);
+  const countedLimitId = countedLimit(pool, dashboard);
   // The counted limit leads, as it does in the stacked rows, so every width reads the limits in one
   // order (G11); the rest keep the provider's order.
   limitColumns.sort((a, b) => Number(b.id === countedLimitId) - Number(a.id === countedLimitId));
@@ -462,6 +465,9 @@ export function PoolCard({
         columnStatus.set(limit.id, { low: false });
     })
   );
+  // A Low mark in another card's counted column keeps this card's values on the same line as that one's.
+  if (rails?.countedLow && balanceHasColumn && countedLimitId)
+    columnStatus.set(countedLimitId, { low: true });
   const resetSection = (account: (typeof pool.accounts)[number]) =>
     openAccounts.has(account.id) &&
     (pool.provider === 'claude' || pool.provider === 'codex') && (
@@ -564,6 +570,8 @@ export function PoolCard({
   const providerLabel = poolProviderLabel(t, pool.provider, pool.displayName);
   const appearance = poolProviderStyle(pool.provider);
   const slotCount = limitColumns.filter((column) => columnStatus.has(column.id)).length;
+  // Four limits need the widest table's room even with no slot (their bars were 25px at 1100px).
+  const tableTier = limitColumns.length > 3 ? Math.max(3, slotCount) : slotCount;
   // Phones put the actions after the facts and the status note, right above the chart, in reading and
   // focus order as well as on screen.
   const reorder = (
@@ -803,7 +811,7 @@ export function PoolCard({
       <section
         ref={accountsRef}
         className={styles.accounts}
-        data-slots={slotCount}
+        data-slots={tableTier}
         aria-labelledby={`${id}-accounts`}
       >
         <h3 id={`${id}-accounts`} ref={accountsHeadingRef} tabIndex={-1}>
@@ -981,10 +989,14 @@ export function PoolCard({
           className={styles.accountGrid}
           data-large={showRosterControls}
           data-balance-column={!balanceHasColumn}
-          data-slots={slotCount}
+          data-slots={tableTier}
           style={
             ({
               '--limit-cols': Math.max(1, limitColumns.length),
+              // The Account column is sized for the page's widest table, so every card's columns start
+              // at the same x.
+              '--page-cols': pageRails.columns,
+              '--page-slots': pageRails.slots,
               // A column with a Low status slot is that much wider than one without, so every bar
               // inside a provider card shares one equal bar width and fills the full table width.
               '--slotted-cols': limitColumns.filter((column) => columnStatus.has(column.id)).length,

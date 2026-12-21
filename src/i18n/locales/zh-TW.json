@@ -2833,6 +2833,7 @@
     "burn_definition": "消耗速率只計算使用量。",
     "history_since": "歷史起始時間",
     "last_refresh": "上次收集嘗試",
+    "account_count_one": "{{count}}個帳號",
     "account_count": "{{count}}個帳號",
     "of_capacity": "共{{capacity}}點",
     "pool_empty": "額度池耗盡",

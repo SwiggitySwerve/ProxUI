@@ -2807,6 +2807,7 @@
     "burn_definition": "소모율은 사용량만 계산합니다.",
     "history_since": "기록 시작",
     "last_refresh": "마지막 수집 시도",
+    "account_count_one": "계정 {{count}}개",
     "account_count": "계정 {{count}}개",
     "of_capacity": "전체 {{capacity}}포인트",
     "pool_empty": "풀 소진",

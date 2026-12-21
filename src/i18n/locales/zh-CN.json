@@ -2805,6 +2805,7 @@
     "burn_definition": "消耗速率只计算使用量。",
     "history_since": "历史起始时间",
     "last_refresh": "上次采集尝试",
+    "account_count_one": "{{count}}个账号",
     "account_count": "{{count}}个账号",
     "of_capacity": "共{{capacity}}点",
     "pool_empty": "额度池耗尽",

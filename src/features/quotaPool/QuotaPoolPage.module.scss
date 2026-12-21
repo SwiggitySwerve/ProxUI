@@ -1775,11 +1775,16 @@ $table-tiers: (
       // column of its own, the 128px total.
       --fixed: calc(20px + var(--plan-track) + (var(--limit-cols) + 3) * var(--col-gap) + 128px);
       --need: calc(var(--limit-cols) * 59px + var(--slotted-cols, 0) * 54px);
+      // Sized for the page's widest table, not the card's own, so Account, Manual resets and the first
+      // limit start at one x in every card (G14).
       --name-track: max(
-        160px,
+        var(--name-floor, 160px),
         min(
           var(--name-cap),
-          calc(100% - var(--fixed) - var(--need) - var(--limit-cols) * var(--bar-target))
+          calc(
+            100% - 20px - var(--plan-track) - (var(--page-cols) + 2) * var(--col-gap) -
+              var(--page-cols) * (59px + var(--bar-target)) - var(--page-slots) * 54px
+          )
         )
       );
       --limit-bar: calc(
@@ -5008,28 +5013,6 @@ $table-tiers: (
   }
 }
 
-// Combined usage: its number sits in the same card as a provider's, hugging the figure, so every
-// headline on the page reads as a card (G12b).
-.pool.combined > .headline {
-  justify-self: start;
-  width: max-content;
-  max-width: 100%;
-  margin-top: 4px;
-  padding: 15px 17px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--card-bg);
-}
-.pool.combined > .headline strong {
-  font-size: 38px;
-  line-height: 1.08;
-  letter-spacing: -0.04em;
-}
-@media (max-width: 640px) {
-  .pool.combined > .headline strong {
-    font-size: 32px;
-  }
-}
 // Phones: in an opened row a long label wraps beside its value, so the value stays on the label's
 // first line at the right edge.
 @media (max-width: 640px) {
@@ -5104,33 +5087,6 @@ $table-tiers: (
   }
 }
 
-// Combined usage: the rate definition sits in the number card, under the figure it defines (G12b).
-.pool.combined > .headline .rateDefinition {
-  margin: 6px 0 0;
-  max-width: 34ch;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.45;
-}
-// Phones: a tighter Combined number card, so its chart starts sooner.
-@media (max-width: 640px) {
-  .pool.combined > .headline {
-    margin-top: 0;
-    padding: 12px 13px;
-  }
-}
-// The Combined number card matches the provider number cards: at least their 280px on wide screens, so
-// it doesn't change width between views, and the card's full width on phones.
-.pool.combined > .headline {
-  min-width: 280px;
-}
-@media (max-width: 640px) {
-  .pool.combined > .headline {
-    justify-self: stretch;
-    width: auto;
-    min-width: 0;
-  }
-}
 // 620–899px headers: the number card stretches to Forecast's three rows, so its number centres in the
 // space above the Now strip instead of leaving a gap under it.
 @container poolHeader (min-width: 620px) and (max-width: 899px) {
@@ -5206,14 +5162,6 @@ $table-tiers: (
   gap: 2px 5px;
   > small {
     white-space: nowrap;
-  }
-}
-
-// Wide screens: the rate definition holds one line inside the Combined number card, so the chart
-// doesn't start lower in rate views (G12c).
-@media (min-width: 641px) {
-  .pool.combined > .headline .rateDefinition {
-    max-width: none;
   }
 }
 
@@ -5773,5 +5721,286 @@ $table-tiers: (
 @media (prefers-reduced-motion: reduce) {
   .providerBarsGrid .providerBarCard {
     transition: none;
+  }
+}
+
+/* G14 */
+// Tightening pass: the Combined card's numbers share one row, each card's chart captions share one line,
+// and the toolbar's controls share one height.
+
+// Combined: the total and its provider cards sit side by side on the same two columns as the provider
+// headers below ([number][Forecast]), so every card on the page keeps the same vertical line.
+.combinedBody,
+.page .loading:has(> .combinedLead) {
+  container: combinedBody / inline-size;
+}
+.combinedLead {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  > .headline {
+    box-sizing: border-box;
+    justify-content: center;
+    min-width: 0;
+    padding: 13px 17px;
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    background: var(--card-bg);
+    strong {
+      font-size: 38px;
+      line-height: 1.08;
+      letter-spacing: -0.04em;
+    }
+    // "of 13,100 points" moves under the number whole, as in the provider cards.
+    strong:has(> small) {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: baseline;
+      gap: 2px 5px;
+      > small {
+        white-space: nowrap;
+      }
+    }
+    .rateDefinition {
+      margin: 6px 0 0;
+      color: var(--text-secondary);
+      font-size: 13px;
+      line-height: 1.45;
+    }
+  }
+  > .providerBarsSection {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    margin-top: 0;
+    .providerBarsHeader {
+      margin-bottom: 6px;
+    }
+    .providerBarsGrid {
+      flex: 1 1 auto;
+    }
+    .providerBarCard {
+      justify-content: center;
+    }
+  }
+  > .loadingHeroCard {
+    align-self: stretch;
+    justify-self: stretch;
+    width: auto;
+    min-width: 0;
+  }
+}
+.loadingLeadBars {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  min-height: 68px;
+}
+@container combinedBody (min-width: 620px) {
+  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
+    grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.2fr);
+  }
+  .combinedLead > .loadingLeadBars {
+    padding-top: 30px;
+  }
+  // The total alone (minimized, or one provider's view) hugs its figure.
+  .combinedLead:not(:has(> .providerBarsSection, > .loadingLeadBars)) > .headline {
+    justify-self: start;
+    min-width: 280px;
+  }
+}
+@container combinedBody (min-width: 620px) and (max-width: 739px) {
+  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
+    grid-template-columns: 272px minmax(0, 1fr);
+  }
+}
+@container combinedBody (min-width: 900px) {
+  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
+    grid-template-columns: minmax(260px, 0.75fr) minmax(480px, 1.6fr);
+  }
+  // The reading's strip loses its box, so the plot starts sooner; it keeps one height while inspecting.
+  .combinedBody > .chart {
+    margin-top: 8px;
+    > .lanesReadout {
+      height: 32px;
+      margin: 0;
+      padding: 0;
+      border: 0;
+      background: none;
+      font-size: 13px;
+    }
+  }
+}
+@container combinedBody (min-width: 1000px) {
+  // The legend joins the reading's line while it is the short one (Recorded, Projected, Scheduled reset).
+  // With provider names, a spread band or a gap key it stays under the plot, so "Next reset" is never cut.
+  .combinedBody > .chart:not(:has(.legendGroupLabel, .providerKey, .spreadKey, .dotted)) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 20px;
+    > .chartFooter {
+      grid-column: 2;
+      grid-row: 1;
+      margin: 0;
+    }
+    > svg {
+      grid-column: 1 / -1;
+    }
+  }
+  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
+    grid-template-columns: minmax(280px, 0.85fr) minmax(480px, 1.6fr);
+  }
+}
+.combined > .forecast {
+  margin-top: 8px;
+}
+@media (max-width: 640px) {
+  // An odd last provider takes the whole row, so no half row stays empty.
+  .providerBarsGrid .providerBarCard:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+  .combinedBody > .chart {
+    margin-top: 10px;
+  }
+  .combinedLead {
+    gap: 10px;
+    > .headline {
+      padding: 12px 13px;
+      strong {
+        font-size: 32px;
+      }
+    }
+  }
+}
+
+// Provider cards: legend left, "Latest reading" (or the inspected moment) right, on one line. Below
+// 1280px an inspected moment can need two lines, so the two keep their own rows.
+@media (min-width: 1280px) {
+  .chartMeta {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 16px;
+    min-height: 28px;
+    > .chartFooter {
+      flex: none;
+      margin: 0;
+    }
+    > .inspectionRow {
+      min-width: 0;
+      margin: 0;
+      .chartReadout {
+        min-height: 0;
+        text-align: right;
+      }
+    }
+  }
+}
+
+// Forecast cells: a reset's gain sits at the end of its label's line, so every cell is two lines and the
+// header is shorter. A gain too long for the line drops under the label.
+@container poolHeader (min-width: 1000px) {
+  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
+    padding: 12px 14px 14px;
+    gap: 8px;
+    .stats > div:not(:only-child) {
+      display: flex;
+      flex-wrap: wrap;
+      align-content: center;
+      align-items: baseline;
+      justify-content: space-between;
+      gap: 2px 8px;
+      padding: 9px 13px;
+      dt {
+        margin: 0;
+      }
+      small {
+        margin: 0;
+      }
+      dd {
+        order: 1;
+        flex: 1 0 100%;
+      }
+    }
+  }
+  .pool .poolHeader .leadCard > .headline {
+    padding-block: 12px;
+  }
+  .pool .poolHeader .leadCard > .statsGroup[data-group='now'] {
+    padding-block: 9px;
+  }
+}
+@container loadingCard (min-width: 1000px) {
+  .page .loading > .loadingStats > .loadingCard:last-child {
+    padding: 12px 14px 14px;
+    gap: 8px 10px;
+    > .loadingCardTitle {
+      margin-bottom: 0;
+    }
+    > .loadingFact {
+      min-height: 62px;
+      padding: 10px 13px;
+    }
+  }
+}
+
+// Account: a masked address ("wro•••gs@gm•••.com") holds one line beside four limit columns.
+@media (min-width: 1280px) {
+  .pool {
+    --name-floor: 168px;
+  }
+}
+// From 1440px "100.0%" fits its value slot instead of touching the bar before it, and "counts toward
+// total" holds one line over a four-limit table's first bar.
+@include wide-table {
+  @media (min-width: 1440px) {
+    .pool .account > summary > .limits li:not([data-unavailable='true']) {
+      grid-template-columns: max-content 3.75em minmax(24px, 1fr);
+    }
+    .pool .accountHead span[data-counted='true'] small {
+      white-space: nowrap;
+    }
+  }
+}
+
+// One height (36px) for every control in the two toolbar rows with a mouse.
+@media (min-width: 901px) and (pointer: fine) {
+  .controls {
+    row-gap: 8px;
+    .segment {
+      box-sizing: border-box;
+      height: 36px;
+      padding: 2px;
+      button {
+        min-height: 30px;
+        padding-block: 0;
+      }
+    }
+    .selectLabel {
+      box-sizing: border-box;
+      height: 36px;
+      min-height: 36px;
+      select {
+        min-height: 30px;
+        padding-block: 0;
+      }
+    }
+  }
+  .page .loadingControls .loadingRow > .loadingSegment,
+  .page .loadingControls .loadingRow > .loadingSegmentWide,
+  .page .loadingControls .loadingSelects > * {
+    height: 36px !important;
+  }
+}
+
+// From 1280px the title shares the row of the shell's floating icons (24px from the top, 52px tall,
+// 136px wide) instead of starting under an empty one.
+@media (min-width: 1280px) {
+  .page {
+    margin-top: -58px;
+  }
+  .pageHeader {
+    min-height: 52px;
+    padding-right: 148px;
   }
 }

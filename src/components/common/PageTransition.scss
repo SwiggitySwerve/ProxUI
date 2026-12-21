@@ -52,3 +52,19 @@
     position: relative;
   }
 }
+
+// A page marked `shares-header-row` starts its title on the row of the shell's floating icons, above the
+// content area. While one is mounted, the clip that hides sliding pages reaches up over that row; the
+// padding puts every layer back where it was, so nothing else moves.
+@media (min-width: 1280px) {
+  .page-transition:has(.shares-header-row) {
+    --header-row-reach: 58px;
+    margin-top: calc(-1 * var(--header-row-reach));
+    padding-top: var(--header-row-reach);
+
+    > .page-transition__layer--exit,
+    > .page-transition__layer--stacked-keep {
+      padding-top: var(--header-row-reach);
+    }
+  }
+}

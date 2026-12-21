@@ -15,6 +15,7 @@ import { poolProviderViewId } from '@/domain/quotaPool/providers';
 import type { PoolProfileUpdate } from '@/domain/quotaPool/types';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { useHeaderRefresh, useReportHeaderRefreshBusy } from '@/hooks/useHeaderRefresh';
+import { accountRails } from './model/accountRails';
 import { usePoolDashboard } from './usePoolDashboard';
 import { useServerAccountsPoller } from './useServerQuota';
 import { usePhoneChipLine } from './usePhoneChipLine';
@@ -129,6 +130,8 @@ export function QuotaPoolPage() {
     (pool) =>
       new Set(pool.accounts.flatMap((account) => account.windows.map((limit) => limit.id))).size <= 2
   );
+  // Every accounts table shares one set of column starts.
+  const rails = data ? accountRails(shownPools, data) : undefined;
   const providerName = (id: string) =>
     poolProviderLabel(
       t,
@@ -200,7 +203,7 @@ export function QuotaPoolPage() {
   ].join(' · ');
 
   return (
-    <div className={styles.page}>
+    <div className={`${styles.page} shares-header-row`}>
       <header className={styles.pageHeader}>
         <div className={styles.titleRow}>
           <h1 ref={headingRef} tabIndex={-1}>
@@ -579,11 +582,18 @@ export function QuotaPoolPage() {
               <Skeleton className={styles.loadingToggle} rounded={999} inert />
             </div>
             {/* The combined card has a label-above-value headline in a number card, matching loaded cards. */}
-            <div className={`${styles.loadingHero} ${styles.loadingHeroCard}`}>
+            <div className={styles.combinedLead}>
+              <div className={`${styles.loadingHero} ${styles.loadingHeroCard}`}>
               <span className={styles.loadingNumber}>
                 <Skeleton width={150} height={14} rounded={4} />
                 <Skeleton width={180} height={42} rounded={8} />
               </span>
+              </div>
+              <div className={styles.loadingLeadBars}>
+                {[0, 1, 2].map((index) => (
+                  <Skeleton key={index} height="100%" rounded={8} />
+                ))}
+              </div>
             </div>
             <Skeleton height={168} rounded={8} />
           </div>
@@ -668,6 +678,7 @@ export function QuotaPoolPage() {
               mode={mode}
               reveal={query.reveal}
               savedData={state.error || state.refreshError}
+              rails={rails}
               move={
                 activeProvider === 'all' && shown.length > 1
                   ? {
