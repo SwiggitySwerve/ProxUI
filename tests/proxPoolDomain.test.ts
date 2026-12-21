@@ -62,6 +62,32 @@ describe('measured quota rates', () => {
     const points = [sample(now - 600_000, 10, { resetAtMs: now - 300_000 }), sample(now, 95)];
     expect(measuredRates(points, now, 3)).toEqual({ burn: null, drain: -510 });
   });
+  test('a balance that jitters within its cycle is not usage', () => {
+    // Gemini, 21 Dec 2026: the reported balance bounced between two values while nothing ran, and
+    // every dip counted as burn (32 points/h served against a real decline of 12).
+    const week = { resetAtMs: now + 120 * HOUR_MS, periodHours: 168 };
+    const series = (values: number[]) =>
+      values.map((value, i) => sample(now - (values.length - 1 - i) * 600_000, value, week));
+    const idle = series([92.1, 91.15, 92.1, 91.15, 92.1, 91.15, 92.1]);
+    expect(measuredRates(idle, now, 1).burn).toBeCloseTo(0, 6);
+    // Jitter on top of a real decline leaves the decline: 1.2 points in an hour.
+    const used = measuredRates(series([92.1, 91.15, 92.0, 91.1, 91.7, 90.8, 90.9]), now, 1);
+    expect(used.burn).toBeCloseTo(1.2, 6);
+    expect(used.burn).toBeCloseTo(used.drain!, 6);
+    // Ending above where it began is no usage either, never a negative burn.
+    expect(measuredRates(series([91.1, 91.2, 91.1, 91.9]), now, 1).burn).toBe(0);
+  });
+  test('a refill within the cycle still never offsets what was used', () => {
+    const week = { resetAtMs: now + 120 * HOUR_MS, periodHours: 168 };
+    // 4 points used, a reset claimed (+14), then 2 more used, over 30 minutes.
+    const claimed = [
+      sample(now - 1_800_000, 90, week),
+      sample(now - 1_200_000, 86, week),
+      sample(now - 600_000, 100, week),
+      sample(now, 98, week),
+    ];
+    expect(measuredRates(claimed, now, 1).burn).toBeCloseTo(6 / (20 / 60), 6);
+  });
   test('outages, future samples and stale samples do not become known rates', () => {
     // A gap the balance rose across (a reset was used in it) is unknown; one that only dropped is
     // measured (see 'a gap in readings within one reset cycle').

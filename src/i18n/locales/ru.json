@@ -2814,6 +2814,7 @@
     "burn_definition": "«Расход» учитывает только использование.",
     "history_since": "Начало истории",
     "last_refresh": "Последняя попытка сбора",
+    "account_count_one": "Аккаунтов: {{count}}",
     "account_count": "Аккаунтов: {{count}}",
     "of_capacity": "из {{capacity}} баллов",
     "pool_empty": "Пул исчерпан",

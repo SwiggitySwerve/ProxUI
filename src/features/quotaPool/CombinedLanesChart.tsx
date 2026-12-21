@@ -1,4 +1,13 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+} from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PoolDashboard, PoolTrace } from '@/domain/quotaPool/types';
 import {
@@ -47,6 +56,8 @@ const MAX_INLINE_RESET_PILLS = 2;
 const EMPTY_KEY_SET: ReadonlySet<string> = new Set();
 
 export function CombinedLanesChart({
+  lead,
+  notes,
   lanes,
   totalSeries,
   dashboard,
@@ -54,6 +65,10 @@ export function CombinedLanesChart({
   savedData = false,
   minimized = false,
 }: {
+  /** The combined number card, drawn beside the provider cards. */
+  lead?: ReactNode;
+  /** Why the total is withheld or estimated, between the numbers and the plot. */
+  notes?: ReactNode;
   lanes: LaneTrace[];
   totalSeries?: PoolTrace;
   dashboard: Pick<PoolDashboard, 'fromMs' | 'toMs' | 'nowMs' | 'window'>;
@@ -483,513 +498,521 @@ export function CombinedLanesChart({
       : [];
 
   return (
-    <div className={styles.chart} ref={container}>
-      {/* Thumb-safe constant-height readout bar above the plot. */}
-      <div className={styles.lanesReadout}>
-        <div className={styles.lanesReadoutMain}>
-          {activeStop ? (
-            <>
-              <span className={styles.lanesReadoutTime}>
-                {!isInspecting && !activeStop.projected
-                  ? `${t('quota_pool.latest_reading')} · ${date(activeStop.atMs)}`
-                  : date(activeStop.atMs)}
-              </span>
-              {activeStop.projected && (
-                <span className={styles.lanesReadoutMeta}>{t('quota_pool.projected')}</span>
-              )}
-              {isInspecting && totalSeries && activeStop.totalAfter !== null && (
-                <span className={styles.lanesReadoutTotal}>
-                  {t('quota_pool.total')}{' '}
-                  <strong>
-                    {number(activeStop.totalAfter)}
-                    {isRemaining && totalSeries.capacityPoints > 0
-                      ? ` / ${number(totalSeries.capacityPoints)}`
-                      : `\u00a0${unit}`}
-                  </strong>
-                  {totalNormAtActive !== null &&
-                    ` (${formatNormalizedPercentLabel(totalNormAtActive)})`}
-                </span>
-              )}
-              {inlineResets.length > 0 && (
-                <span className={styles.lanesResetPills}>
-                  {inlineResets.map((reset) => (
-                    <span
-                      key={`${reset.laneIndex}-${reset.atMs}`}
-                      className={styles.lanesResetPill}
-                      {...poolProviderStyle(reset.provider)}
-                    >
-                      {`${reset.label}\u00a0+${number(reset.gainPoints)}`}
-                    </span>
-                  ))}
-                  {hiddenResetCount > 0 && (
-                    <span className={styles.lanesResetMore} title={hiddenResetTitle}>
-                      +{hiddenResetCount}
-                    </span>
-                  )}
-                </span>
-              )}
-              {!isInspecting && nextReset && (
-                <span className={styles.lanesNextReset}>
-                  {t('quota_pool.next_reset_summary', {
-                    details: nextReset.items
-                      .map((item) => `${item.label}\u00a0+${number(item.gainPoints)}`)
-                      .join(', '),
-                    date: date(nextReset.atMs),
-                  })}
-                </span>
-              )}
-            </>
-          ) : (
-            <span className={styles.lanesReadoutMeta}>{t('quota_pool.inspect_hint')}</span>
-          )}
-        </div>
-        <button
-          type="button"
-          className={
-            showNowButton
-              ? styles.lanesNowButton
-              : `${styles.lanesNowButton} ${styles.lanesNowHidden}`
-          }
-          aria-hidden={!showNowButton || undefined}
-          tabIndex={showNowButton ? 0 : -1}
-          onClick={scrub.clearSelection}
-        >
-          {t('quota_pool.reset_now')}
-        </button>
+    <div className={styles.combinedBody}>
+      {/* The total and what it is made of, side by side on the provider headers' own columns. */}
+      <div className={styles.combinedLead}>
+        {lead}
+        {/* Live synchronized provider bar grid + per-browser Smart/Ghost background toggle. */}
+        {showProviderCards && (
+          <CombinedProviderBars
+            items={laneSampleSets}
+            activeStop={activeStop}
+            isRemaining={isRemaining}
+            unit={unit}
+            laneLabel={laneLabel}
+            activePinned={activePinned}
+            focusKeys={focusKeys}
+            hasFocus={hasFocus}
+            bgMode={bgMode}
+            showBgSwitch={showBgSwitch}
+            bgSwitchVisible={usePercentScale}
+            onSelectBgMode={setBackgroundMode}
+            onHoverProvider={setHoveredProvider}
+            onTogglePin={togglePinProvider}
+            onClearPins={clearPins}
+          />
+        )}
       </div>
-
-      <svg
-        className={styles.lanesChart}
-        viewBox={`0 0 ${frame.width} ${frame.height}`}
-        role="img"
-        aria-labelledby={`${id}-title ${id}-desc`}
-        aria-describedby={`${id}-readout`}
-        data-scale={usePercentScale ? 'percent' : isRemaining ? 'points' : 'rate'}
-        tabIndex={stops.length > 1 ? 0 : undefined}
-        {...scrub.svgHandlers}
-      >
-        <title id={`${id}-title`}>
-          {t('quota_pool.chart_title', {
-            provider:
-              !hasTotal && lanes.length === 1
-                ? laneLabel(lanes[0])
-                : t('quota_pool.combined_usage'),
-            mode: t(`quota_pool.${mode}`),
-          })}
-        </title>
-        <desc id={`${id}-desc`}>
-          {t(
-            !isRemaining
-              ? 'quota_pool.combined_lanes_rate_description'
-              : usePercentScale
-                ? 'quota_pool.combined_lanes_description'
-                : 'quota_pool.combined_lanes_points_description'
-          )}
-        </desc>
-        <defs>
-          <linearGradient id={`${id}-total-fill`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--text-primary)" stopOpacity="0.14" />
-            <stop offset="100%" stopColor="var(--text-primary)" stopOpacity="0" />
-          </linearGradient>
-          <linearGradient id={`${id}-empty-fill`} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="var(--text-primary)" stopOpacity="0" />
-            <stop offset="100%" stopColor="var(--text-primary)" stopOpacity="0" />
-          </linearGradient>
-          <clipPath id={`${id}-clip`}>
-            <rect
-              x={frame.left - 6}
-              y={frame.top - 12}
-              width={frame.right - frame.left + 12}
-              height={Math.max(1, frame.bottom - frame.top + 20)}
-            />
-          </clipPath>
-        </defs>
-
-        {!usePercentScale && (
-          <text
-            className={styles.axisUnit}
-            x={narrow ? 0 : frame.left - 10}
-            y={frame.top - 16}
-            textAnchor={narrow ? 'start' : 'end'}
+      {notes}
+      <div className={styles.chart} ref={container}>
+        {/* Thumb-safe constant-height readout bar above the plot. */}
+        <div className={styles.lanesReadout}>
+          <div className={styles.lanesReadoutMain}>
+            {activeStop ? (
+              <>
+                <span className={styles.lanesReadoutTime}>
+                  {!isInspecting && !activeStop.projected
+                    ? `${t('quota_pool.latest_reading')} · ${date(activeStop.atMs)}`
+                    : date(activeStop.atMs)}
+                </span>
+                {activeStop.projected && (
+                  <span className={styles.lanesReadoutMeta}>{t('quota_pool.projected')}</span>
+                )}
+                {isInspecting && totalSeries && activeStop.totalAfter !== null && (
+                  <span className={styles.lanesReadoutTotal}>
+                    {t('quota_pool.total')}{' '}
+                    <strong>
+                      {number(activeStop.totalAfter)}
+                      {isRemaining && totalSeries.capacityPoints > 0
+                        ? ` / ${number(totalSeries.capacityPoints)}`
+                        : `\u00a0${unit}`}
+                    </strong>
+                    {totalNormAtActive !== null &&
+                      ` (${formatNormalizedPercentLabel(totalNormAtActive)})`}
+                  </span>
+                )}
+                {inlineResets.length > 0 && (
+                  <span className={styles.lanesResetPills}>
+                    {inlineResets.map((reset) => (
+                      <span
+                        key={`${reset.laneIndex}-${reset.atMs}`}
+                        className={styles.lanesResetPill}
+                        {...poolProviderStyle(reset.provider)}
+                      >
+                        {`${reset.label}\u00a0+${number(reset.gainPoints)}`}
+                      </span>
+                    ))}
+                    {hiddenResetCount > 0 && (
+                      <span className={styles.lanesResetMore} title={hiddenResetTitle}>
+                        +{hiddenResetCount}
+                      </span>
+                    )}
+                  </span>
+                )}
+                {!isInspecting && nextReset && (
+                  <span className={styles.lanesNextReset}>
+                    {t('quota_pool.next_reset_summary', {
+                      details: nextReset.items
+                        .map((item) => `${item.label}\u00a0+${number(item.gainPoints)}`)
+                        .join(', '),
+                      date: date(nextReset.atMs),
+                    })}
+                  </span>
+                )}
+              </>
+            ) : (
+              <span className={styles.lanesReadoutMeta}>{t('quota_pool.inspect_hint')}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            className={
+              showNowButton
+                ? styles.lanesNowButton
+                : `${styles.lanesNowButton} ${styles.lanesNowHidden}`
+            }
+            aria-hidden={!showNowButton || undefined}
+            tabIndex={showNowButton ? 0 : -1}
+            onClick={scrub.clearSelection}
           >
-            {unit}
-          </text>
-        )}
-        {showRightAxis && (
-          <text
-            className={styles.axisUnitRight}
-            x={frame.right + 10}
-            y={frame.top - 16}
-            textAnchor="start"
-          >
-            {t('quota_pool.total_points_axis')}
-            <title>{`${t('quota_pool.total')} (${unit})`}</title>
-          </text>
-        )}
+            {t('quota_pool.reset_now')}
+          </button>
+        </div>
 
-        {/* Shared vertical date/hour gridlines. */}
-        <ChartXAxis
-          fromMs={fromMs}
-          toMs={toMs}
-          x={x}
-          frame={frame}
-          labelY={frame.axisY}
-          hourly={hourly}
-          tickCount={tickCount}
-          locale={i18n.language}
-        />
-
-        {/* Shared Y-axis gridlines: fixed 0–100% left (+ exact Total pts right), points fallback, or rates. */}
-        {yTicks.map((value, index) => {
-          const tickY = yOf(value);
-          const isZeroLine = !isRemaining && value === 0 && (probeAxis?.min ?? 0) < 0;
-          return (
-            <g key={`y-${index}`} className={isZeroLine ? styles.zeroAxis : styles.grid}>
-              <line x1={frame.left} x2={frame.right} y1={tickY} y2={tickY} />
-              <text x={frame.left - 10} y={tickY + 4} textAnchor="end">
-                {leftLabels[index]}
-              </text>
-              {showRightAxis && (
-                <text
-                  x={frame.right + 10}
-                  y={tickY + 4}
-                  textAnchor="start"
-                  className={styles.axisRightTick}
-                >
-                  {rightLabels[index]}
-                </text>
-              )}
-            </g>
-          );
-        })}
-
-        {/* Clipped data layer: spread band, quiet background lines, bold Total, spotlighted providers. */}
-        <g clipPath={`url(#${id}-clip)`}>
-          {showSpreadBand && spreadPaths.length > 0 && (
-            <g data-spread-band="true" opacity={hasFocus ? 0.45 : 1}>
-              {spreadPaths.map((run, runIdx) => (
-                <g key={`spread-${runIdx}`} data-spread-projected={run.projected || undefined}>
-                  <path d={run.fill} className={styles.spreadBandFill} />
-                  <path d={run.upper} className={styles.spreadBandEdge} />
-                  <path d={run.lower} className={styles.spreadBandEdge} />
-                </g>
-              ))}
-            </g>
-          )}
-
-          {/* Quiet background provider curves below Total. */}
-          {showQuietLines &&
-            laneSampleSets
-              .filter((set) => !focusKeys.has(set.key))
-              .map((set) => renderProviderTrace(set, 'quiet'))}
-
-          {/* Bold neutral Total curve. */}
-          {hasTotal && totalSeries && (
-            <g
-              data-series="total"
-              data-overflow={totalHasOverflow ? 'true' : undefined}
-              opacity={hasFocus ? 0.4 : 1}
-            >
-              <PoolTracePaths
-                samples={plotTotalSamples}
-                mode={mode}
-                x={x}
-                y={yOf}
-                segmentRuns={segmentRuns}
-                stroke="var(--text-primary)"
-                strokeWidth={2.6}
-                fillId={hasFocus ? `${id}-empty-fill` : `${id}-total-fill`}
-                showResetRisers
-                sparseProjection={totalSparseProjection}
-                keyPrefix="total"
+        <svg
+          className={styles.lanesChart}
+          viewBox={`0 0 ${frame.width} ${frame.height}`}
+          role="img"
+          aria-labelledby={`${id}-title ${id}-desc`}
+          aria-describedby={`${id}-readout`}
+          data-scale={usePercentScale ? 'percent' : isRemaining ? 'points' : 'rate'}
+          tabIndex={stops.length > 1 ? 0 : undefined}
+          {...scrub.svgHandlers}
+        >
+          <title id={`${id}-title`}>
+            {t('quota_pool.chart_title', {
+              provider:
+                !hasTotal && lanes.length === 1
+                  ? laneLabel(lanes[0])
+                  : t('quota_pool.combined_usage'),
+              mode: t(`quota_pool.${mode}`),
+            })}
+          </title>
+          <desc id={`${id}-desc`}>
+            {t(
+              !isRemaining
+                ? 'quota_pool.combined_lanes_rate_description'
+                : usePercentScale
+                  ? 'quota_pool.combined_lanes_description'
+                  : 'quota_pool.combined_lanes_points_description'
+            )}
+          </desc>
+          <defs>
+            <linearGradient id={`${id}-total-fill`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--text-primary)" stopOpacity="0.14" />
+              <stop offset="100%" stopColor="var(--text-primary)" stopOpacity="0" />
+            </linearGradient>
+            <linearGradient id={`${id}-empty-fill`} x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" stopColor="var(--text-primary)" stopOpacity="0" />
+              <stop offset="100%" stopColor="var(--text-primary)" stopOpacity="0" />
+            </linearGradient>
+            <clipPath id={`${id}-clip`}>
+              <rect
+                x={frame.left - 6}
+                y={frame.top - 12}
+                width={frame.right - frame.left + 12}
+                height={Math.max(1, frame.bottom - frame.top + 20)}
               />
-              {totalOverflowXs.map((cx, idx) =>
-                renderOverflowCaret(cx, yOf(100), 'var(--text-primary)', `total-ov-${idx}`)
-              )}
-              {isRemaining && visible(totalSeries.poolEmptyAtMs) && (
-                <circle
-                  cx={x(totalSeries.poolEmptyAtMs)}
-                  cy={yOf(0)}
-                  r="4.5"
-                  fill="var(--bg-primary)"
-                  stroke="var(--text-primary)"
-                  strokeWidth="2"
-                >
-                  <title>{`${t('quota_pool.pool_empty')}: ${date(totalSeries.poolEmptyAtMs)}`}</title>
-                </circle>
-              )}
-            </g>
+            </clipPath>
+          </defs>
+
+          {!usePercentScale && (
+            <text
+              className={styles.axisUnit}
+              x={narrow ? 0 : frame.left - 10}
+              y={frame.top - 16}
+              textAnchor={narrow ? 'start' : 'end'}
+            >
+              {unit}
+            </text>
+          )}
+          {showRightAxis && (
+            <text
+              className={styles.axisUnitRight}
+              x={frame.right + 10}
+              y={frame.top - 16}
+              textAnchor="start"
+            >
+              {t('quota_pool.total_points_axis')}
+              <title>{`${t('quota_pool.total')} (${unit})`}</title>
+            </text>
           )}
 
-          {/* Spotlighted / pinned provider curves above Total. */}
-          {showProviderTraces &&
-            laneSampleSets
-              .filter((set) => focusKeys.has(set.key))
-              .map((set) => renderProviderTrace(set, 'focused'))}
+          {/* Shared vertical date/hour gridlines. */}
+          <ChartXAxis
+            fromMs={fromMs}
+            toMs={toMs}
+            x={x}
+            frame={frame}
+            labelY={frame.axisY}
+            hourly={hourly}
+            tickCount={tickCount}
+            locale={i18n.language}
+          />
 
-          {/* Empty-pool markers on the 0 baseline (kept visible so imminent depletions never hide). */}
-          {isRemaining &&
-            showProviderTraces &&
-            laneSampleSets.map((set) => {
-              if (set.lane.historyOnly || !visible(set.lane.poolEmptyAtMs)) return null;
-              const markerOpacity = !hasFocus || focusKeys.has(set.key) ? 1 : 0.22;
-              return (
-                <g
-                  key={`empty-${set.key}`}
-                  {...poolProviderStyle(set.lane.provider)}
-                  data-empty-marker={set.lane.provider}
-                  opacity={markerOpacity}
-                >
+          {/* Shared Y-axis gridlines: fixed 0–100% left (+ exact Total pts right), points fallback, or rates. */}
+          {yTicks.map((value, index) => {
+            const tickY = yOf(value);
+            const isZeroLine = !isRemaining && value === 0 && (probeAxis?.min ?? 0) < 0;
+            return (
+              <g key={`y-${index}`} className={isZeroLine ? styles.zeroAxis : styles.grid}>
+                <line x1={frame.left} x2={frame.right} y1={tickY} y2={tickY} />
+                <text x={frame.left - 10} y={tickY + 4} textAnchor="end">
+                  {leftLabels[index]}
+                </text>
+                {showRightAxis && (
+                  <text
+                    x={frame.right + 10}
+                    y={tickY + 4}
+                    textAnchor="start"
+                    className={styles.axisRightTick}
+                  >
+                    {rightLabels[index]}
+                  </text>
+                )}
+              </g>
+            );
+          })}
+
+          {/* Clipped data layer: spread band, quiet background lines, bold Total, spotlighted providers. */}
+          <g clipPath={`url(#${id}-clip)`}>
+            {showSpreadBand && spreadPaths.length > 0 && (
+              <g data-spread-band="true" opacity={hasFocus ? 0.45 : 1}>
+                {spreadPaths.map((run, runIdx) => (
+                  <g key={`spread-${runIdx}`} data-spread-projected={run.projected || undefined}>
+                    <path d={run.fill} className={styles.spreadBandFill} />
+                    <path d={run.upper} className={styles.spreadBandEdge} />
+                    <path d={run.lower} className={styles.spreadBandEdge} />
+                  </g>
+                ))}
+              </g>
+            )}
+
+            {/* Quiet background provider curves below Total. */}
+            {showQuietLines &&
+              laneSampleSets
+                .filter((set) => !focusKeys.has(set.key))
+                .map((set) => renderProviderTrace(set, 'quiet'))}
+
+            {/* Bold neutral Total curve. */}
+            {hasTotal && totalSeries && (
+              <g
+                data-series="total"
+                data-overflow={totalHasOverflow ? 'true' : undefined}
+                opacity={hasFocus ? 0.4 : 1}
+              >
+                <PoolTracePaths
+                  samples={plotTotalSamples}
+                  mode={mode}
+                  x={x}
+                  y={yOf}
+                  segmentRuns={segmentRuns}
+                  stroke="var(--text-primary)"
+                  strokeWidth={2.6}
+                  fillId={hasFocus ? `${id}-empty-fill` : `${id}-total-fill`}
+                  showResetRisers
+                  sparseProjection={totalSparseProjection}
+                  keyPrefix="total"
+                />
+                {totalOverflowXs.map((cx, idx) =>
+                  renderOverflowCaret(cx, yOf(100), 'var(--text-primary)', `total-ov-${idx}`)
+                )}
+                {isRemaining && visible(totalSeries.poolEmptyAtMs) && (
                   <circle
-                    cx={x(set.lane.poolEmptyAtMs)}
+                    cx={x(totalSeries.poolEmptyAtMs)}
                     cy={yOf(0)}
-                    r="4.2"
+                    r="4.5"
                     fill="var(--bg-primary)"
-                    stroke="var(--pool-accent)"
+                    stroke="var(--text-primary)"
                     strokeWidth="2"
                   >
-                    <title>{`${laneLabel(set.lane)} · ${t('quota_pool.pool_empty')}: ${date(set.lane.poolEmptyAtMs)}`}</title>
+                    <title>{`${t('quota_pool.pool_empty')}: ${date(totalSeries.poolEmptyAtMs)}`}</title>
                   </circle>
-                </g>
-              );
-            })}
+                )}
+              </g>
+            )}
 
-          {/* Snapshot vertical rule. */}
-          {snapshotX !== null && (
-            <line
-              x1={snapshotX}
-              x2={snapshotX}
-              y1={frame.top}
-              y2={frame.bottom}
-              className={styles.nowLine}
-            />
-          )}
+            {/* Spotlighted / pinned provider curves above Total. */}
+            {showProviderTraces &&
+              laneSampleSets
+                .filter((set) => focusKeys.has(set.key))
+                .map((set) => renderProviderTrace(set, 'focused'))}
 
-          {/* Synchronized vertical scrub crosshair & active dots. */}
-          {activeStop && (
-            <g data-crosshair="true">
+            {/* Empty-pool markers on the 0 baseline (kept visible so imminent depletions never hide). */}
+            {isRemaining &&
+              showProviderTraces &&
+              laneSampleSets.map((set) => {
+                if (set.lane.historyOnly || !visible(set.lane.poolEmptyAtMs)) return null;
+                const markerOpacity = !hasFocus || focusKeys.has(set.key) ? 1 : 0.22;
+                return (
+                  <g
+                    key={`empty-${set.key}`}
+                    {...poolProviderStyle(set.lane.provider)}
+                    data-empty-marker={set.lane.provider}
+                    opacity={markerOpacity}
+                  >
+                    <circle
+                      cx={x(set.lane.poolEmptyAtMs)}
+                      cy={yOf(0)}
+                      r="4.2"
+                      fill="var(--bg-primary)"
+                      stroke="var(--pool-accent)"
+                      strokeWidth="2"
+                    >
+                      <title>{`${laneLabel(set.lane)} · ${t('quota_pool.pool_empty')}: ${date(set.lane.poolEmptyAtMs)}`}</title>
+                    </circle>
+                  </g>
+                );
+              })}
+
+            {/* Snapshot vertical rule. */}
+            {snapshotX !== null && (
               <line
-                x1={x(activeStop.atMs)}
-                x2={x(activeStop.atMs)}
+                x1={snapshotX}
+                x2={snapshotX}
                 y1={frame.top}
                 y2={frame.bottom}
-                stroke="var(--text-tertiary)"
-                opacity="0.55"
+                className={styles.nowLine}
               />
-              {hasTotal &&
-                totalSeries &&
-                activeStop.totalAfter !== null &&
-                (!usePercentScale || totalNormAtActive !== null) && (
-                  <>
-                    <circle
-                      cx={x(activeStop.atMs)}
-                      cy={yOf(usePercentScale ? totalNormAtActive!.plotPct : activeStop.totalAfter)}
-                      r="4.6"
-                      fill="var(--text-primary)"
-                      stroke="var(--bg-primary)"
-                      strokeWidth="2"
-                      opacity={hasFocus ? 0.45 : 1}
-                      data-overflow={totalNormAtActive?.overflow ? 'true' : undefined}
-                    />
-                    {usePercentScale &&
-                      totalNormAtActive?.overflow &&
-                      renderOverflowCaret(
-                        x(activeStop.atMs),
-                        yOf(100),
-                        'var(--text-primary)',
-                        'crosshair-total-ov'
-                      )}
-                  </>
-                )}
-              {showProviderTraces &&
-                laneSampleSets.map((set, index) => {
-                  const showDot = focusKeys.has(set.key) || (!hasTotal && showQuietLines);
-                  if (!showDot) return null;
-                  if (set.lane.historyOnly && activeStop.projected) return null;
-                  const val = activeStop.lanes[index];
-                  if (!val || val.after === null) return null;
-                  const norm = usePercentScale
-                    ? normalizePercentValue(val.after, set.lane.capacityPoints)
-                    : null;
-                  if (usePercentScale && !norm) return null;
-                  const yVal = usePercentScale ? norm!.plotPct : val.after;
-                  const dotStyle = poolProviderStyle(set.lane.provider);
-                  return (
-                    <Fragment key={`crosshair-dot-${set.key}`}>
+            )}
+
+            {/* Synchronized vertical scrub crosshair & active dots. */}
+            {activeStop && (
+              <g data-crosshair="true">
+                <line
+                  x1={x(activeStop.atMs)}
+                  x2={x(activeStop.atMs)}
+                  y1={frame.top}
+                  y2={frame.bottom}
+                  stroke="var(--text-tertiary)"
+                  opacity="0.55"
+                />
+                {hasTotal &&
+                  totalSeries &&
+                  activeStop.totalAfter !== null &&
+                  (!usePercentScale || totalNormAtActive !== null) && (
+                    <>
                       <circle
-                        {...dotStyle}
                         cx={x(activeStop.atMs)}
-                        cy={yOf(yVal)}
-                        r="4.5"
-                        fill="var(--pool-accent)"
+                        cy={yOf(
+                          usePercentScale ? totalNormAtActive!.plotPct : activeStop.totalAfter
+                        )}
+                        r="4.6"
+                        fill="var(--text-primary)"
                         stroke="var(--bg-primary)"
-                        strokeWidth="1.8"
-                        data-overflow={norm?.overflow ? 'true' : undefined}
+                        strokeWidth="2"
+                        opacity={hasFocus ? 0.45 : 1}
+                        data-overflow={totalNormAtActive?.overflow ? 'true' : undefined}
                       />
-                      {norm?.overflow &&
+                      {usePercentScale &&
+                        totalNormAtActive?.overflow &&
                         renderOverflowCaret(
                           x(activeStop.atMs),
                           yOf(100),
-                          'var(--pool-accent)',
-                          `crosshair-dot-${set.key}-ov`,
-                          dotStyle
+                          'var(--text-primary)',
+                          'crosshair-total-ov'
                         )}
-                    </Fragment>
-                  );
-                })}
-            </g>
-          )}
-        </g>
+                    </>
+                  )}
+                {showProviderTraces &&
+                  laneSampleSets.map((set, index) => {
+                    const showDot = focusKeys.has(set.key) || (!hasTotal && showQuietLines);
+                    if (!showDot) return null;
+                    if (set.lane.historyOnly && activeStop.projected) return null;
+                    const val = activeStop.lanes[index];
+                    if (!val || val.after === null) return null;
+                    const norm = usePercentScale
+                      ? normalizePercentValue(val.after, set.lane.capacityPoints)
+                      : null;
+                    if (usePercentScale && !norm) return null;
+                    const yVal = usePercentScale ? norm!.plotPct : val.after;
+                    const dotStyle = poolProviderStyle(set.lane.provider);
+                    return (
+                      <Fragment key={`crosshair-dot-${set.key}`}>
+                        <circle
+                          {...dotStyle}
+                          cx={x(activeStop.atMs)}
+                          cy={yOf(yVal)}
+                          r="4.5"
+                          fill="var(--pool-accent)"
+                          stroke="var(--bg-primary)"
+                          strokeWidth="1.8"
+                          data-overflow={norm?.overflow ? 'true' : undefined}
+                        />
+                        {norm?.overflow &&
+                          renderOverflowCaret(
+                            x(activeStop.atMs),
+                            yOf(100),
+                            'var(--pool-accent)',
+                            `crosshair-dot-${set.key}-ov`,
+                            dotStyle
+                          )}
+                      </Fragment>
+                    );
+                  })}
+              </g>
+            )}
+          </g>
 
-        {/* Top-edge provider-colored reset ticks (unclipped above top edge). */}
-        {visibleTicks.map((tick, tickIdx) => (
-          <line
-            key={`total-tick-${tickIdx}`}
-            {...poolProviderStyle(tick.provider)}
-            data-total-reset-tick={tick.provider}
-            data-total-reset-lane={tick.laneKey}
-            x1={tick.x}
-            x2={tick.x}
-            y1={frame.top - 6}
-            y2={frame.top + 4}
-            stroke="var(--pool-accent)"
-            strokeWidth="2.2"
-          >
-            <title>{`${tick.label} · ${t('quota_pool.reset')}: ${date(tick.atMs)} · +${number(tick.gainPoints)} ${unit}`}</title>
-          </line>
-        ))}
+          {/* Top-edge provider-colored reset ticks (unclipped above top edge). */}
+          {visibleTicks.map((tick, tickIdx) => (
+            <line
+              key={`total-tick-${tickIdx}`}
+              {...poolProviderStyle(tick.provider)}
+              data-total-reset-tick={tick.provider}
+              data-total-reset-lane={tick.laneKey}
+              x1={tick.x}
+              x2={tick.x}
+              y1={frame.top - 6}
+              y2={frame.top + 4}
+              stroke="var(--pool-accent)"
+              strokeWidth="2.2"
+            >
+              <title>{`${tick.label} · ${t('quota_pool.reset')}: ${date(tick.atMs)} · +${number(tick.gainPoints)} ${unit}`}</title>
+            </line>
+          ))}
 
-        {snapshotX !== null && (
-          <text
-            className={styles.nowLabel}
-            x={snapshotAnchor === 'end' ? snapshotX - 4 : snapshotX}
-            y={frame.top - 12}
-            textAnchor={snapshotAnchor}
-          >
-            {snapshotText}
-          </text>
-        )}
-
-        {!hasValues && (
-          <text
-            x={(frame.left + frame.right) / 2}
-            y={frame.height / 2}
-            textAnchor="middle"
-            className={styles.emptyChart}
-          >
-            {t('quota_pool.no_history')}
-          </text>
-        )}
-        {hasValues &&
-          !hasProjection &&
-          isRemaining &&
-          lanes.every((lane) => lane.forecastState === 'ready' || lane.historyOnly) &&
-          visible(nowMs) &&
-          x(nowMs) < frame.right - 130 && (
+          {snapshotX !== null && (
             <text
-              x={(x(nowMs) + frame.right) / 2}
-              y={(frame.top + frame.bottom) / 2}
+              className={styles.nowLabel}
+              x={snapshotAnchor === 'end' ? snapshotX - 4 : snapshotX}
+              y={frame.top - 12}
+              textAnchor={snapshotAnchor}
+            >
+              {snapshotText}
+            </text>
+          )}
+
+          {!hasValues && (
+            <text
+              x={(frame.left + frame.right) / 2}
+              y={frame.height / 2}
               textAnchor="middle"
               className={styles.emptyChart}
             >
-              {t('quota_pool.projection_unavailable')}
+              {t('quota_pool.no_history')}
             </text>
           )}
-      </svg>
+          {hasValues &&
+            !hasProjection &&
+            isRemaining &&
+            lanes.every((lane) => lane.forecastState === 'ready' || lane.historyOnly) &&
+            visible(nowMs) &&
+            x(nowMs) < frame.right - 130 && (
+              <text
+                x={(x(nowMs) + frame.right) / 2}
+                y={(frame.top + frame.bottom) / 2}
+                textAnchor="middle"
+                className={styles.emptyChart}
+              >
+                {t('quota_pool.projection_unavailable')}
+              </text>
+            )}
+        </svg>
 
-      {/* Live synchronized provider bar grid + per-browser Smart/Ghost background toggle. */}
-      {showProviderCards && (
-        <CombinedProviderBars
-          items={laneSampleSets}
-          activeStop={activeStop}
-          isRemaining={isRemaining}
-          unit={unit}
-          laneLabel={laneLabel}
-          activePinned={activePinned}
-          focusKeys={focusKeys}
-          hasFocus={hasFocus}
-          bgMode={bgMode}
-          showBgSwitch={showBgSwitch}
-          bgSwitchVisible={usePercentScale}
-          onSelectBgMode={setBackgroundMode}
-          onHoverProvider={setHoveredProvider}
-          onTogglePin={togglePinProvider}
-          onClearPins={clearPins}
-        />
-      )}
-
-      <div className={styles.chartFooter}>
-        <div className={styles.legend}>
-          {showMinimizedProviderLegend &&
-            laneSampleSets.map(({ lane, key }) => (
-              <span key={`min-prov-${key}`} {...poolProviderStyle(lane.provider)}>
-                <i className={styles.providerKey} />
-                {laneLabel(lane)}
+        <div className={styles.chartFooter}>
+          <div className={styles.legend}>
+            {showMinimizedProviderLegend &&
+              laneSampleSets.map(({ lane, key }) => (
+                <span key={`min-prov-${key}`} {...poolProviderStyle(lane.provider)}>
+                  <i className={styles.providerKey} />
+                  {laneLabel(lane)}
+                </span>
+              ))}
+            {showTickLegend && (
+              <>
+                <span className={styles.legendGroupLabel}>{t('quota_pool.scheduled_reset')}:</span>
+                {laneSampleSets
+                  .filter((set) => !set.lane.historyOnly && tickLaneKeys.has(set.key))
+                  .map(({ lane, key }) => (
+                    <span key={`min-key-${key}`} {...poolProviderStyle(lane.provider)}>
+                      <i className={styles.resetKey} />
+                      {laneLabel(lane)}
+                      {lane.forecastState !== 'ready' &&
+                        ` · ${t(`quota_pool.state.${lane.forecastState}`)}`}
+                    </span>
+                  ))}
+              </>
+            )}
+            <span
+              data-style-key
+              data-divider={showTickLegend || showMinimizedProviderLegend || undefined}
+            >
+              <i />
+              {t('quota_pool.recorded')}
+            </span>
+            {hasProjection && (
+              <span data-style-key>
+                <i className={styles.dashed} />
+                {t('quota_pool.projected')}
               </span>
-            ))}
-          {showTickLegend && (
-            <>
-              <span className={styles.legendGroupLabel}>{t('quota_pool.scheduled_reset')}:</span>
-              {laneSampleSets
-                .filter((set) => !set.lane.historyOnly && tickLaneKeys.has(set.key))
-                .map(({ lane, key }) => (
-                  <span key={`min-key-${key}`} {...poolProviderStyle(lane.provider)}>
-                    <i className={styles.resetKey} />
-                    {laneLabel(lane)}
-                    {lane.forecastState !== 'ready' &&
-                      ` · ${t(`quota_pool.state.${lane.forecastState}`)}`}
-                  </span>
-                ))}
-            </>
-          )}
-          <span
-            data-style-key
-            data-divider={showTickLegend || showMinimizedProviderLegend || undefined}
-          >
-            <i />
-            {t('quota_pool.recorded')}
-          </span>
-          {hasProjection && (
-            <span data-style-key>
-              <i className={styles.dashed} />
-              {t('quota_pool.projected')}
-            </span>
-          )}
-          {hasEstimated && (
-            <span data-style-key>
-              <i className={styles.dotted} />
-              {t('quota_pool.estimated_gap')}
-            </span>
-          )}
-          {showSpreadBand && (
-            <span data-style-key>
-              <i className={styles.spreadKey} />
-              {t('quota_pool.provider_spread_band')}
-            </span>
-          )}
-          {isRemaining && visibleTicks.length > 0 && !showTickLegend && (
-            <span data-style-key>
-              <i className={styles.resetKey} />
-              {t('quota_pool.scheduled_reset')}
-            </span>
-          )}
+            )}
+            {hasEstimated && (
+              <span data-style-key>
+                <i className={styles.dotted} />
+                {t('quota_pool.estimated_gap')}
+              </span>
+            )}
+            {showSpreadBand && (
+              <span data-style-key>
+                <i className={styles.spreadKey} />
+                {t('quota_pool.provider_spread_band')}
+              </span>
+            )}
+            {isRemaining && visibleTicks.length > 0 && !showTickLegend && (
+              <span data-style-key>
+                <i className={styles.resetKey} />
+                {t('quota_pool.scheduled_reset')}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
 
-      {/* Polite screen-reader summary of the committed moment + full scheduled reset list. */}
-      <div id={`${id}-readout`} className={styles.srOnly} aria-live="polite">
-        {readoutText}
-        {stops.length === 1 ? ` · ${t('quota_pool.single_sample')}` : ''}
+        {/* Polite screen-reader summary of the committed moment + full scheduled reset list. */}
+        <div id={`${id}-readout`} className={styles.srOnly} aria-live="polite">
+          {readoutText}
+          {stops.length === 1 ? ` · ${t('quota_pool.single_sample')}` : ''}
+        </div>
+        {allScheduledResets.length > 0 && (
+          <ul className={styles.srOnly} aria-label={t('quota_pool.scheduled_resets_label')}>
+            {allScheduledResets.map((reset, idx) => (
+              <li key={`${reset.provider}-${reset.atMs}-${idx}`}>
+                {`${reset.label}: ${date(reset.atMs)} +${number(reset.gainPoints)} ${unit}`}
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      {allScheduledResets.length > 0 && (
-        <ul className={styles.srOnly} aria-label={t('quota_pool.scheduled_resets_label')}>
-          {allScheduledResets.map((reset, idx) => (
-            <li key={`${reset.provider}-${reset.atMs}-${idx}`}>
-              {`${reset.label}: ${date(reset.atMs)} +${number(reset.gainPoints)} ${unit}`}
-            </li>
-          ))}
-        </ul>
-      )}
     </div>
   );
 }

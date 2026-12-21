@@ -437,58 +437,64 @@ export function PoolChart({
             </text>
           )}
       </svg>
-      <div className={styles.chartFooter}>
-        <div className={styles.legend}>
-          <span data-style-key>
-            <i />
-            {t('quota_pool.recorded')}
-          </span>
-          {hasProjection && (
+      {/* The legend and the reading's time (or the inspected moment) share one line on wide cards. */}
+      <div className={styles.chartMeta}>
+        <div className={styles.chartFooter}>
+          <div className={styles.legend}>
             <span data-style-key>
-              <i className={styles.dashed} />
-              {t('quota_pool.projected')}
+              <i />
+              {t('quota_pool.recorded')}
             </span>
-          )}
-          {hasEstimated && (
-            <span data-style-key>
-              <i className={styles.dotted} />
-              {t('quota_pool.estimated_gap')}
-            </span>
-          )}
-          {mode === 'remaining' && resetMarkers.length > 0 && (
-            <span>
-              <i className={styles.resetKey} />
-              {t('quota_pool.scheduled_reset')}
-            </span>
-          )}
+            {hasProjection && (
+              <span data-style-key>
+                <i className={styles.dashed} />
+                {t('quota_pool.projected')}
+              </span>
+            )}
+            {hasEstimated && (
+              <span data-style-key>
+                <i className={styles.dotted} />
+                {t('quota_pool.estimated_gap')}
+              </span>
+            )}
+            {mode === 'remaining' && resetMarkers.length > 0 && (
+              <span>
+                <i className={styles.resetKey} />
+                {t('quota_pool.scheduled_reset')}
+              </span>
+            )}
+          </div>
         </div>
-      </div>
-      <div
-        className={styles.inspectionRow}
-        data-redundant={
-          (inspected === null &&
-            valueOnCard &&
-            samples.length > 1 &&
-            sample?.point.atMs === nowMs) ||
-          undefined
-        }
-      >
         <div
-          className={
-            inspected === null && valueOnCard && samples.length > 1 && sample?.point.atMs === nowMs
-              ? styles.srOnly
-              : styles.chartReadout
+          className={styles.inspectionRow}
+          data-redundant={
+            (inspected === null &&
+              valueOnCard &&
+              samples.length > 1 &&
+              sample?.point.atMs === nowMs) ||
+            undefined
           }
-          id={`${id}-readout`}
-          aria-live="polite"
         >
-          {description}
-          {samples.length === 1 && (
-            <>
-              {' · '}
-              <span className={styles.nowrap}>{t('quota_pool.single_sample')}</span>
-            </>
-          )}
+          <div
+            className={
+              inspected === null &&
+              valueOnCard &&
+              samples.length > 1 &&
+              sample?.point.atMs === nowMs
+                ? styles.srOnly
+                : styles.chartReadout
+            }
+            id={`${id}-readout`}
+            aria-live="polite"
+          >
+            {description}
+            {samples.length === 1 && (
+              <>
+                {' · '}
+                <span className={styles.nowrap}>{t('quota_pool.single_sample')}</span>
+              </>
+            )}
+          </div>
         </div>
       </div>
     </div>

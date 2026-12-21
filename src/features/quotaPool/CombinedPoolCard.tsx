@@ -82,19 +82,8 @@ export function CombinedPoolCard({
       </p>
     </div>
   );
-  return (
-    <section className={`${styles.pool} ${styles.combined}`} aria-labelledby={`${id}-title`}>
-      <div className={styles.graphHeader}>
-        <h2 id={`${id}-title`}>{t('quota_pool.combined_usage')}</h2>
-        <span className={styles.reorder}>
-          <PoolGraphToggle
-            minimized={minimized}
-            onToggle={() => setMinimized((value) => !value)}
-            label={t('quota_pool.combined_usage')}
-            controls={`${id}-plot`}
-          />
-        </span>
-      </div>
+  const lead = (
+    <>
       {/* Unified label-above-value hero across Remaining and Rate views. */}
       <div
         className={styles.headline}
@@ -136,7 +125,10 @@ export function CombinedPoolCard({
           <p className={styles.rateDefinition}>{t(`quota_pool.${mode}_definition`)}</p>
         )}
       </div>
-
+    </>
+  );
+  const notes = (
+    <>
       {total?.series && estimatedPlanAccounts.length > 0 && (
         <p className={styles.stateNote}>
           {t('quota_pool.account_count', { count: estimatedPlanAccounts.length })} ·{' '}
@@ -170,10 +162,32 @@ export function CombinedPoolCard({
           )}
         </p>
       )}
+    </>
+  );
+  return (
+    <section className={`${styles.pool} ${styles.combined}`} aria-labelledby={`${id}-title`}>
+      <div className={styles.graphHeader}>
+        <h2 id={`${id}-title`}>{t('quota_pool.combined_usage')}</h2>
+        <span className={styles.reorder}>
+          <PoolGraphToggle
+            minimized={minimized}
+            onToggle={() => setMinimized((value) => !value)}
+            label={t('quota_pool.combined_usage')}
+            controls={`${id}-plot`}
+          />
+        </span>
+      </div>
       <PoolGraph id={`${id}-plot`} title={t('quota_pool.history_forecast')} minimized={minimized}>
-        {lanes.length > 0 && (
+        {lanes.length === 0 ? (
+          <>
+            {lead}
+            {notes}
+          </>
+        ) : (
           <CombinedLanesChart
             key={`${mode}-${dashboard.fromMs}-${provider}`}
+            lead={lead}
+            notes={notes}
             lanes={lanes}
             totalSeries={total?.series ?? undefined}
             dashboard={dashboard}
