@@ -144,6 +144,12 @@ The `/quota` dashboard reads source-owned pools from the history service. Multip
 instances containing the same provider get separate pools; their allowances are
 not added until an account-identity and combination policy can prove that sum
 valid. An external, standalone management connection remains a single source.
+
+The page draws the same pools three ways: **Overview** (the default: a headline, what
+happens next, and one table), **Timeline** (every pool and account on one time axis)
+and **Side by side** (a column per pool). `?layout=timeline` or `?layout=columns` in
+the address opens a layout directly; without it the browser opens the one it used last.
+
 Deployment plugin embedding is explicitly unsupported until nested asset/request
 routing is verified; standalone external plugin-resource behavior is preserved.
 

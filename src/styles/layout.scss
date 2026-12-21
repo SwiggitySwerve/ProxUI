@@ -800,11 +800,6 @@
     .mobile-menu-btn {
       display: inline-flex;
     }
-
-    .language-menu-popover {
-      right: auto;
-      left: 0;
-    }
   }
 
   .main-body {
@@ -915,8 +910,7 @@
   }
 }
 
-// ProxUI shell: quiet navigation and a borderless utility bar. Its fill matches the page, so it
-// reads as part of the header at rest and stays legible over content scrolling under it.
+// ProxUI shell: quiet navigation and one outlined utility pill, legible over content scrolling under it.
 .app-shell {
   .top-gradient-blur {
     display: none;
@@ -931,10 +925,11 @@
   .main-header {
     background: transparent;
   }
+  // Outlined, so the page-wide refresh, language and sign-out are easy to find on every page.
   .header-actions {
-    background: color-mix(in srgb, var(--bg-secondary) 88%, transparent);
-    border-color: transparent;
-    box-shadow: none;
+    background: color-mix(in srgb, var(--bg-primary) 94%, transparent);
+    border-color: color-mix(in srgb, var(--text-primary) 42%, transparent);
+    box-shadow: 0 6px 18px rgb(0 0 0 / 0.4);
   }
   .sidebar-brand-subtitle {
     display: none;
@@ -993,7 +988,10 @@
     .main-content {
       padding-top: 8px;
     }
+    // The phone header scrolls away with the page; the pill stays, so refresh is always in reach.
     .header-actions {
+      position: fixed;
+      top: calc(var(--shell-gutter) + env(safe-area-inset-top, 0px));
       padding: 0;
     }
     .mobile-sidebar-actions {

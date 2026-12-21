@@ -4,6 +4,7 @@ import type {
   AccountResetBlocker,
   AccountResetKind,
   AccountResets,
+  PoolAccount,
   PoolProviderId,
 } from '@/domain/quotaPool/types';
 import { providerOfCredential } from '@/features/authFiles/credentialFacts';
@@ -56,6 +57,9 @@ const spentAt = new Map<string, number>();
 export const markSpent = (accountId: string) => spentAt.set(accountId, Date.now());
 export const wasSpent = (accountId: string, observedAtMs: number) =>
   (spentAt.get(accountId) ?? 0) > observedAtMs;
+/** This tab asked for one of the account's resets, and no reading since says how it went. */
+export const isSpent = (account: Pick<PoolAccount, 'id' | 'resets'>) =>
+  !!account.resets && wasSpent(account.id, account.resets.observedAtMs);
 
 export function poolResetStatus(
   resets: AccountResets | null,

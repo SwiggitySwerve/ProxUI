@@ -22,7 +22,8 @@ interface ChartProps {
   dashboard: Pick<PoolDashboard, 'fromMs' | 'toMs' | 'nowMs' | 'window'>;
   mode: ChartMode;
   savedData?: boolean;
-  minimized?: boolean;
+  /** A narrow column: shorter, without the unit, the reset sizes and the legend. */
+  compact?: boolean;
 }
 
 export function PoolChart({
@@ -30,7 +31,7 @@ export function PoolChart({
   dashboard,
   mode,
   savedData = false,
-  minimized = false,
+  compact = false,
 }: ChartProps & { pool: QuotaPool }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -73,7 +74,7 @@ export function PoolChart({
     width,
     savedData || pool.forecastState !== 'ready' || mode !== 'remaining',
     // One reading draws a point, not a line, so it gets the compact height.
-    minimized || pool.recorded.length === 1,
+    compact || pool.recorded.length === 1,
     alignUnitEnd ? Math.max(numberChars, Math.ceil(unit.length * 0.72)) : numberChars
   );
   const number = (value: number | null) => formatPoolNumber(value, i18n.language);
@@ -158,6 +159,7 @@ export function PoolChart({
   }
   const placedRight = [-Infinity, -Infinity];
   const resetMarkers = rawResets.map((reset) => {
+    if (compact) return { ...reset, lane: -1 as const };
     const base: 0 | 1 = needsUpperRail ? 1 : 0;
     for (const lane of [base, (1 - base) as 0 | 1]) {
       const clear = reset.nearTick && (lane === 1 || (!reset.hitsSnapshot && !reset.hitsUnit));
@@ -277,20 +279,25 @@ export function PoolChart({
             />
           </clipPath>
         </defs>
-        <text
-          className={styles.axisUnit}
-          x={alignUnitEnd ? chartFrame.left - 10 : 0}
-          y={chartFrame.top - 16}
-          textAnchor={alignUnitEnd ? 'end' : 'start'}
-        >
-          {unit}
-        </text>
+        {!compact && (
+          <text
+            className={styles.axisUnit}
+            x={alignUnitEnd ? chartFrame.left - 10 : 0}
+            y={chartFrame.top - 16}
+            textAnchor={alignUnitEnd ? 'end' : 'start'}
+          >
+            {unit}
+          </text>
+        )}
         {axisTicks(min, max).map((value, index) => (
           <g key={index} className={value === 0 && min < 0 ? styles.zeroAxis : styles.grid}>
             <line x1={chartFrame.left} x2={chartFrame.right} y1={y(value)} y2={y(value)} />
-            <text x={chartFrame.left - 10} y={y(value) + 4} textAnchor="end">
-              {number(value)}
-            </text>
+            {/* A long dip squeezes the top of a rate axis onto zero; zero keeps its label. */}
+            {(value === 0 || min >= 0 || Math.abs(y(value) - y(0)) >= 14) && (
+              <text x={chartFrame.left - 10} y={y(value) + 4} textAnchor="end">
+                {number(value)}
+              </text>
+            )}
           </g>
         ))}
         <ChartXAxis
@@ -439,7 +446,7 @@ export function PoolChart({
       </svg>
       {/* The legend and the reading's time (or the inspected moment) share one line on wide cards. */}
       <div className={styles.chartMeta}>
-        <div className={styles.chartFooter}>
+        <div className={styles.chartFooter} hidden={compact}>
           <div className={styles.legend}>
             <span data-style-key>
               <i />

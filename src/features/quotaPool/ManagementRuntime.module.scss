@@ -1,4 +1,6 @@
 .scope {
+  // Clears the app's fixed utility pill, whose lower edge reaches past the page's top padding.
+  margin-top: 12px;
   border: 1px solid var(--border-color);
   border-radius: 10px;
   background: var(--bg-primary);

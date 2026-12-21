@@ -1,13 +1,4 @@
-import {
-  Fragment,
-  useCallback,
-  useEffect,
-  useId,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-} from 'react';
+import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import type { PoolDashboard, PoolTrace } from '@/domain/quotaPool/types';
 import {
@@ -56,25 +47,17 @@ const MAX_INLINE_RESET_PILLS = 2;
 const EMPTY_KEY_SET: ReadonlySet<string> = new Set();
 
 export function CombinedLanesChart({
-  lead,
-  notes,
   lanes,
   totalSeries,
   dashboard,
   mode,
   savedData = false,
-  minimized = false,
 }: {
-  /** The combined number card, drawn beside the provider cards. */
-  lead?: ReactNode;
-  /** Why the total is withheld or estimated, between the numbers and the plot. */
-  notes?: ReactNode;
   lanes: LaneTrace[];
   totalSeries?: PoolTrace;
   dashboard: Pick<PoolDashboard, 'fromMs' | 'toMs' | 'nowMs' | 'window'>;
   mode: ChartMode;
   savedData?: boolean;
-  minimized?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -153,18 +136,15 @@ export function CombinedLanesChart({
   const activeHovered = hoveredProvider && validKeys.has(hoveredProvider) ? hoveredProvider : null;
   const focusKeys = new Set<string>(activePinned);
   if (activeHovered) focusKeys.add(activeHovered);
-  const hasFocus = !minimized && focusKeys.size > 0;
+  const hasFocus = focusKeys.size > 0;
 
   const hasTotal = Boolean(totalSeries);
   const skipDuplicateLane =
     hasTotal &&
     lanes.length === 1 &&
     sameVisibleTrace(totalSamples, laneRawSets[0].visibleSamples, mode);
-  // Hide cards when minimized, but keep compact provider traces whenever Total is withheld.
-  const showProviderCards = !minimized && !skipDuplicateLane && lanes.length > 0;
-  const showProviderTraces = showProviderCards || (minimized && !hasTotal && lanes.length > 0);
+  const showProviders = !skipDuplicateLane && lanes.length > 0;
 
-  const requireAllLanesPlotted = minimized && !hasTotal;
   const unfocusedPercentScale = useMemo(
     () =>
       shouldUsePercentScale({
@@ -174,9 +154,8 @@ export function CombinedLanesChart({
         laneSets: laneRawSets,
         focusKeys: EMPTY_KEY_SET,
         hasFocus: false,
-        requireAllLanesPlotted,
       }),
-    [isRemaining, totalSeries, totalSamples, laneRawSets, requireAllLanesPlotted]
+    [isRemaining, totalSeries, totalSamples, laneRawSets]
   );
   const usePercentScale = shouldUsePercentScale({
     isRemaining,
@@ -185,7 +164,6 @@ export function CombinedLanesChart({
     laneSets: laneRawSets,
     focusKeys,
     hasFocus,
-    requireAllLanesPlotted,
   });
 
   const normalizedLaneSamples = useMemo(
@@ -202,11 +180,11 @@ export function CombinedLanesChart({
   // scrubbing, hover, pin, and Ghost toggles never recompute it. Minimized no-Total charts
   // always keep colored provider lines rather than an unlabeled spread band.
   const baseSpread = useMemo(() => {
-    if (!unfocusedPercentScale || !showProviderCards || lanes.length < SMART_BAND_THRESHOLD) {
+    if (!unfocusedPercentScale || !showProviders || lanes.length < SMART_BAND_THRESHOLD) {
       return { runs: [], fullyCovered: false };
     }
     return computeSpreadBand(normalizedLaneSamples, lanes, fromMs, toMs);
-  }, [unfocusedPercentScale, showProviderCards, lanes, normalizedLaneSamples, fromMs, toMs]);
+  }, [unfocusedPercentScale, showProviders, lanes, normalizedLaneSamples, fromMs, toMs]);
 
   const laneSampleSets = useMemo(
     () =>
@@ -238,10 +216,10 @@ export function CombinedLanesChart({
   );
   // Decide switch slot from unfocused state so focusing a zero-capacity pool never shifts the grid.
   const baseSpreadCanRepresent = baseSpread.runs.length > 0 && baseSpread.fullyCovered;
-  const showBgSwitch = showProviderCards && baseSpreadCanRepresent;
+  const showBgSwitch = showProviders && baseSpreadCanRepresent;
   const showSpreadBand = usePercentScale && baseSpreadCanRepresent && bgMode === 'smart';
-  const showQuietLines = showProviderTraces && !showSpreadBand;
-  const plottedLaneSets = showProviderTraces
+  const showQuietLines = showProviders && !showSpreadBand;
+  const plottedLaneSets = showProviders
     ? laneSampleSets.filter((set) => showQuietLines || focusKeys.has(set.key))
     : [];
 
@@ -250,7 +228,7 @@ export function CombinedLanesChart({
   const axisProbeSamples = !usePercentScale
     ? [
         ...(hasTotal ? totalSamples : []),
-        ...(showProviderTraces ? laneSampleSets.flatMap((set) => set.visibleSamples) : []),
+        ...(showProviders ? laneSampleSets.flatMap((set) => set.visibleSamples) : []),
       ]
     : [];
   const probeAxis = !usePercentScale
@@ -275,11 +253,10 @@ export function CombinedLanesChart({
     () =>
       computeHybridFrame({
         width,
-        minimized,
         leftChars: pctLeftChars,
         rightChars: pctRightChars,
       }),
-    [width, minimized, pctLeftChars, pctRightChars]
+    [width, pctLeftChars, pctRightChars]
   );
   const pctGeom = useMemo(
     () => chartGeometry([], 'remaining', 100, fromMs, toMs, pctFrame),
@@ -299,7 +276,7 @@ export function CombinedLanesChart({
     : Math.max(1, ...leftLabels.map((s) => s.length), !narrow ? Math.ceil(unit.length * 0.72) : 0);
   const frame = usePercentScale
     ? pctFrame
-    : computeHybridFrame({ width, minimized, leftChars, rightChars: 0 });
+    : computeHybridFrame({ width, leftChars, rightChars: 0 });
   const geom = usePercentScale
     ? pctGeom
     : chartGeometry(axisProbeSamples, mode, 0, fromMs, toMs, frame);
@@ -360,12 +337,7 @@ export function CombinedLanesChart({
   const visibleTicks = hasFocus
     ? allTotalTicks.filter((tick) => focusKeys.has(tick.laneKey))
     : allTotalTicks;
-  const showMinimizedProviderLegend = minimized && !hasTotal && showProviderTraces;
-  const showTickLegend =
-    isRemaining &&
-    !showMinimizedProviderLegend &&
-    (minimized || skipDuplicateLane) &&
-    visibleTicks.length > 0;
+  const showTickLegend = isRemaining && skipDuplicateLane && visibleTicks.length > 0;
   const tickLaneKeys = new Set(visibleTicks.map((tick) => tick.laneKey));
   const nextReset = isRemaining ? findNextReset(lanes, nowMs, toMs, laneLabel) : null;
   const allScheduledResets = isRemaining
@@ -499,11 +471,9 @@ export function CombinedLanesChart({
 
   return (
     <div className={styles.combinedBody}>
-      {/* The total and what it is made of, side by side on the provider headers' own columns. */}
       <div className={styles.combinedLead}>
-        {lead}
         {/* Live synchronized provider bar grid + per-browser Smart/Ghost background toggle. */}
-        {showProviderCards && (
+        {showProviders && (
           <CombinedProviderBars
             items={laneSampleSets}
             activeStop={activeStop}
@@ -523,7 +493,6 @@ export function CombinedLanesChart({
           />
         )}
       </div>
-      {notes}
       <div className={styles.chart} ref={container}>
         {/* Thumb-safe constant-height readout bar above the plot. */}
         <div className={styles.lanesReadout}>
@@ -763,14 +732,14 @@ export function CombinedLanesChart({
             )}
 
             {/* Spotlighted / pinned provider curves above Total. */}
-            {showProviderTraces &&
+            {showProviders &&
               laneSampleSets
                 .filter((set) => focusKeys.has(set.key))
                 .map((set) => renderProviderTrace(set, 'focused'))}
 
             {/* Empty-pool markers on the 0 baseline (kept visible so imminent depletions never hide). */}
             {isRemaining &&
-              showProviderTraces &&
+              showProviders &&
               laneSampleSets.map((set) => {
                 if (set.lane.historyOnly || !visible(set.lane.poolEmptyAtMs)) return null;
                 const markerOpacity = !hasFocus || focusKeys.has(set.key) ? 1 : 0.22;
@@ -844,7 +813,7 @@ export function CombinedLanesChart({
                         )}
                     </>
                   )}
-                {showProviderTraces &&
+                {showProviders &&
                   laneSampleSets.map((set, index) => {
                     const showDot = focusKeys.has(set.key) || (!hasTotal && showQuietLines);
                     if (!showDot) return null;
@@ -942,13 +911,6 @@ export function CombinedLanesChart({
 
         <div className={styles.chartFooter}>
           <div className={styles.legend}>
-            {showMinimizedProviderLegend &&
-              laneSampleSets.map(({ lane, key }) => (
-                <span key={`min-prov-${key}`} {...poolProviderStyle(lane.provider)}>
-                  <i className={styles.providerKey} />
-                  {laneLabel(lane)}
-                </span>
-              ))}
             {showTickLegend && (
               <>
                 <span className={styles.legendGroupLabel}>{t('quota_pool.scheduled_reset')}:</span>
@@ -964,10 +926,7 @@ export function CombinedLanesChart({
                   ))}
               </>
             )}
-            <span
-              data-style-key
-              data-divider={showTickLegend || showMinimizedProviderLegend || undefined}
-            >
+            <span data-style-key data-divider={showTickLegend || undefined}>
               <i />
               {t('quota_pool.recorded')}
             </span>

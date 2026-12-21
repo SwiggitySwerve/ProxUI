@@ -103,7 +103,10 @@ test('Quota Management shows discoveries and saves a provider-specific pool prof
   const page = await flow.open(context, '/quota');
   const waiting = page.getByRole('region', { name: 'Waiting for auth' });
   await expect(waiting).toContainText('Orbit hub');
-  await expect(waiting.getByRole('link', { name: 'Sign in' })).toHaveAttribute('href', '#/oauth');
+  await expect(waiting.getByRole('link', { name: 'Sign in' })).toHaveAttribute(
+    'href',
+    '#/oauth?source=orbit-hub'
+  );
 
   stage = 'unpooled';
   await page.getByRole('button', { name: 'Refresh All' }).click();

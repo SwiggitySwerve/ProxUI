@@ -448,62 +448,10 @@ $pool-error: #ff5252;
   grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
-.pool {
-  --fact-accent: var(--pool-accent);
-  position: relative;
-  min-width: 0;
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  background:
-    radial-gradient(
-      90% 70% at 0% 0%,
-      color-mix(in srgb, var(--pool-accent) 7%, transparent),
-      transparent 70%
-    ),
-    var(--bg-primary);
-  padding: 18px 24px 12px;
-}
-.poolTitle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-}
-.poolMeta {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 9px;
-  > span {
-    font-size: 13px;
-    color: #b5b5b5;
-  }
-}
 .metricLabel {
   color: #b5b5b5;
   font-size: 13px;
   margin-top: 0 !important;
-}
-.headline {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 4px;
-  strong {
-    font-size: 40px;
-    font-weight: 600;
-    letter-spacing: -0.04em;
-    line-height: 1.2;
-    font-variant-numeric: tabular-nums;
-  }
-  strong small {
-    margin-left: 2px;
-    color: #b5b5b5;
-    font-size: 16px;
-    font-weight: 400;
-    letter-spacing: 0;
-  }
 }
 // A withheld total is a word in the headline number's weight, a step below its size so the context
 // label still fits beside it. It shares the number's baseline (the strong's strut) and keeps a muted
@@ -513,61 +461,6 @@ $pool-error: #ff5252;
   font-size: 28px;
   font-weight: 600;
   letter-spacing: -0.02em;
-}
-.headlineContext {
-  color: #b5b5b5;
-  font-size: 14px;
-}
-.balanceContext {
-  color: #b5b5b5;
-  font-size: 13px;
-  margin-top: 6px !important;
-  strong {
-    color: var(--text-primary);
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-  &[data-warning] {
-    color: var(--warning-text);
-  }
-}
-.coverage {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 10px;
-  color: var(--text-tertiary);
-  font-size: 13px;
-  margin-top: 4px !important;
-}
-.stats {
-  dt {
-    color: var(--text-tertiary);
-    font-size: 12px;
-    letter-spacing: 0.02em;
-    margin-bottom: 4px;
-  }
-  dd {
-    font-size: 15px;
-    font-weight: 500;
-    font-variant-numeric: tabular-nums;
-  }
-  small {
-    color: #b5b5b5;
-    font-size: 13px;
-    margin-left: 0;
-    display: block;
-  }
-}
-.statsHeading {
-  margin-bottom: 10px !important;
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-}
-// "248.4 of 300 points" stays one value on one line.
-.stats dd small {
-  display: inline;
 }
 // One notice layout: the message, then its action on a line of its own.
 .stateNote .noteAction {
@@ -598,20 +491,6 @@ $pool-error: #ff5252;
     background: var(--warning-bg);
     color: var(--warning-text);
   }
-}
-.pool > .stateNote {
-  margin: 14px 0 4px !important;
-  padding: 8px 12px;
-}
-// Phones: the note sits in the card header after the facts and before the action pills (G11), at the
-// same 14px from the facts (the header's 10px row gap and 4px).
-.poolHeader > .stateNote {
-  flex: 1 0 100%;
-  margin: 4px 0 0 !important;
-  padding: 8px 12px;
-}
-.forecast {
-  margin-top: 14px;
 }
 .badge {
   display: inline-flex;
@@ -760,67 +639,6 @@ $pool-error: #ff5252;
     border-left: 0;
   }
 }
-.accounts {
-  margin-top: 4px;
-  border-top: 1px solid var(--border-primary);
-}
-.accounts > h3 {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  justify-content: space-between;
-  margin: 0;
-  padding: 8px 0 4px;
-  font-weight: 500;
-  font-size: 14px;
-  color: var(--text-secondary);
-}
-.accounts > h3 span {
-  color: var(--text-tertiary);
-}
-// Reset facts and data-reporting facts each get a line of small label/value items.
-.accountsHeading {
-  display: grid;
-  gap: 2px;
-}
-.accountSummary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 6px 24px;
-  margin-top: 4px;
-  font-weight: 400;
-}
-.page .expandAccounts {
-  margin-left: auto;
-  padding: 4px 12px;
-  background: transparent;
-  border-color: var(--hairline);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-.accountGrid {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  align-items: start;
-  // The Accounts table switches layout by its own width, not the screen's (H2-X). The container's name
-  // is its width tier: a table with more status slots needs more room (see $table-tiers).
-  container: accounts-c / inline-size;
-  &[data-slots='0'],
-  &[data-slots='1'] {
-    container-name: accounts-a;
-  }
-  &[data-slots='2'] {
-    container-name: accounts-b;
-  }
-}
-// The roster is one bounded list: a single outline, rules between rows.
-.pool .accountGrid {
-  margin: 4px 0 8px;
-  border-block: 1px solid var(--hairline);
-  overflow: clip;
-}
 // H2-X: from 901px the rows read as the table while the card's Accounts section has room for it and as
 // the phone limit blocks below that (900px and below always). The table needs 20 (chevron) + 134 (Plan)
 // + 2 gaps of 12 + 160 (Account) = 338px, then per limit column 12 (gap) + 59 (value) + its bar, and 54
@@ -864,227 +682,6 @@ $table-tiers: (
         @content;
       }
     }
-  }
-}
-.accountHead {
-  display: none;
-}
-.account {
-  min-width: 0;
-  border-top: 1px solid var(--hairline-soft);
-  > summary {
-    display: grid;
-    grid-template-columns: 20px minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 2px 8px;
-    min-height: 44px;
-    padding: 6px 10px;
-    cursor: pointer;
-    font-size: 14px;
-    list-style: none;
-    &::-webkit-details-marker {
-      display: none;
-    }
-    &:hover {
-      background: var(--fill-soft);
-    }
-  }
-  strong {
-    grid-column: 3;
-    grid-row: 1 / 3;
-    font-size: 14px;
-    font-variant-numeric: tabular-nums;
-    text-align: right;
-    small {
-      display: inline-block;
-      margin-right: 6px;
-      color: #b5b5b5;
-      font-size: 14px;
-      font-weight: 400;
-    }
-  }
-  &[data-status='error'],
-  &[data-status='stale'],
-  &[data-status='missing-window'] {
-    .accountStatus {
-      color: var(--warning-text);
-    }
-  }
-  // A stale reading keeps the normal value colour and opacity; the amber "Stale" word, its clock
-  // icon and the timestamp in .accountStatus say it is old.
-  // Wide tables tint an open row; phones fill only the open row's header (H1-P), with no box in the card.
-  @include wide-table {
-    &[open] {
-      background: var(--fill-soft);
-    }
-  }
-}
-.accountName {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 0 8px;
-  min-width: 0;
-  grid-column: 2;
-  grid-row: 1;
-}
-.accountPlan {
-  color: var(--text-tertiary);
-  font-size: 13px;
-  white-space: nowrap;
-}
-// The Manual resets column header's caption explains the cell's quiet dash once (G10).
-.accountHead .resetHead small {
-  display: block;
-  color: var(--caption-color);
-  font-size: var(--caption-size);
-  font-weight: 400;
-}
-// The wide table's Manual resets cell (shown there only): the usable count in the value colour, then
-// the held kinds in the plan's caption type; a row without resets says so quietly.
-.resetCell {
-  display: none;
-  min-width: 0;
-  font-size: 14px;
-  line-height: 20px;
-  color: var(--text-secondary);
-  [data-usable] {
-    color: var(--text-primary);
-    font-weight: 500;
-  }
-  [data-quiet] {
-    color: var(--text-tertiary);
-    font-size: 13px;
-  }
-  small {
-    color: var(--text-secondary);
-    font-size: 13px;
-    line-height: 18px;
-    overflow-wrap: anywhere;
-  }
-  // The held kinds on one line in the held line's type, measured against the cell, never seen.
-  .heldProbe {
-    position: absolute;
-    visibility: hidden;
-    pointer-events: none;
-    font-size: 13px;
-    white-space: nowrap;
-  }
-}
-.accountLabel {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.accountStatus {
-  color: #b5b5b5;
-  font-size: 14px;
-  grid-column: 2 / -1;
-  grid-row: 2;
-}
-.account[data-status='ok'] .accountStatus {
-  display: none;
-}
-// Every limit the provider reports for this account (5-hour, weekly, per-model weekly…).
-.limits {
-  grid-column: 2 / -1;
-  grid-row: 3;
-  display: grid;
-  // The value column grows to fit a low value's icon, word and percentage; the bar gives way.
-  grid-template-columns: 7.5em minmax(24px, 1fr) minmax(4.6em, max-content);
-  gap: 6px 10px;
-  margin: 6px 0 2px;
-  padding: 0;
-  list-style: none;
-  li {
-    display: grid;
-    grid-template-columns: subgrid;
-    grid-column: 1 / -1;
-    align-items: center;
-    gap: 2px 10px;
-    font-size: 14px;
-    color: var(--text-secondary);
-  }
-  strong {
-    display: inline-flex;
-    align-items: center;
-    justify-content: flex-end;
-    gap: 4px;
-    text-align: right;
-    color: var(--text-primary);
-    font-variant-numeric: tabular-nums;
-    font-weight: 500;
-  }
-  small {
-    grid-column: 1 / -1;
-    color: var(--caption-color);
-    font-size: var(--caption-size);
-  }
-  // Low keeps the value colour neutral: the red icon and bar plus the visible "Low" word carry it.
-  li[data-low='true'] .limitBar > span {
-    background: $pool-error;
-  }
-}
-// Collapsed accounts keep the same rows; the reset line waits for the row to open.
-.account:not([open]) .limits small {
-  display: none;
-}
-@include block-rows {
-  // The row's value is the limit the page is set to, so it leads: a step larger, named on the
-  // line under it, and set apart from the per-limit bars, whose values drop to regular weight.
-  .account > summary > strong {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-end;
-    font-size: 16px;
-    font-weight: 600;
-  }
-  .account > summary > .limits {
-    margin-top: 10px;
-    strong {
-      font-weight: 400;
-    }
-  }
-}
-.valueAmount {
-  display: inline-flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: 4px;
-  white-space: nowrap;
-}
-.valueCaption {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 400;
-  @include wide-table {
-    display: none;
-  }
-}
-// The value slot already says the account has no such limit, so its status line doesn't.
-.account[data-status='no-limit'] .accountStatus {
-  display: none;
-}
-.noLimitValue {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 400;
-}
-.limits li[data-missing='true'] {
-  display: none;
-  color: var(--text-quaternary);
-}
-// Low limits keep the neutral track: the red fill, red value and warning icon carry "low", so the
-// empty part of the bar doesn't read as a second red bar (docs/design/quota-ui/12-delivery-and-evaluation.md).
-.limitBar {
-  height: 6px;
-  overflow: hidden;
-  border-radius: 3px;
-  background: var(--fill-hover);
-  > span {
-    display: block;
-    height: 100%;
-    border-radius: inherit;
-    background: var(--pool-accent);
   }
 }
 .notice {
@@ -1142,17 +739,6 @@ $table-tiers: (
       color: var(--bg-primary);
     }
   }
-}
-.loading {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 16px;
-  color: var(--text-secondary);
-  background: var(--bg-primary);
-  border: 1px solid var(--hairline);
-  border-radius: 16px;
-  padding: 24px;
 }
 .errorNotice {
   display: grid;
@@ -1257,79 +843,6 @@ $table-tiers: (
     flex: 1;
   }
 }
-.loadingHero {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-// A headline number with its two-line label beside it, as in the loaded cards.
-.loadingNumber {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  > span {
-    display: grid;
-    gap: 6px;
-  }
-}
-.loadingStats {
-  display: grid;
-  grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr));
-  align-items: start;
-  gap: 20px;
-  // Phones stack each fact label over value in two columns under the headline, like the loaded card.
-  @media (max-width: 640px) {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 12px 16px;
-    > .loadingNumber {
-      grid-column: 1 / -1;
-    }
-  }
-}
-.loadingFact {
-  display: grid;
-  gap: 6px;
-  @media (max-width: 640px) {
-    // A placeholder never outgrows its column (320px is narrower than the 128px value bar plus a gap).
-    > * {
-      max-width: 100%;
-    }
-  }
-}
-.loadingRows {
-  display: grid;
-  gap: 8px;
-}
-.loading + .loading {
-  margin-top: 20px;
-}
-.loadingHead {
-  display: flex;
-  align-items: center;
-  justify-content: flex-start;
-  gap: 4px 20px;
-  @media (max-width: 640px) {
-    flex-direction: column;
-    align-items: flex-start;
-  }
-}
-.loading h2 {
-  font-size: 16px;
-  color: var(--text-primary);
-}
-.loading .loadingTitle {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  font-size: 18px;
-}
-.loadingStatus {
-  display: inline-flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
 .loadingDot {
   width: 18px;
   height: 18px;
@@ -1358,9 +871,6 @@ $table-tiers: (
   color: var(--text-tertiary);
   font-size: 13px;
   padding: 20px 2px;
-}
-.footer .method {
-  margin-bottom: 0 !important;
 }
 .about {
   margin-top: 12px;
@@ -1432,12 +942,6 @@ $table-tiers: (
     font-variant-numeric: tabular-nums;
   }
 }
-.method {
-  margin-bottom: 8px !important;
-  flex-basis: 100%;
-  font-size: 13px;
-  color: var(--text-tertiary);
-}
 .srOnly {
   position: absolute;
   width: 1px;
@@ -1457,15 +961,6 @@ $table-tiers: (
   }
   .selectLabel {
     padding-left: 12px;
-  }
-}
-@media (min-width: 901px) and (max-width: 1200px) {
-  // The skeleton follows the loaded card's two-by-two facts at narrower laptop widths.
-  .loadingStats {
-    grid-template-columns: minmax(0, 1.4fr) repeat(2, minmax(0, 1fr));
-    > .loadingNumber {
-      grid-row: span 2;
-    }
   }
 }
 @media (max-width: 900px) {
@@ -1499,10 +994,6 @@ $table-tiers: (
   // Touch target size on phones.
   .stateNote .noteAction {
     min-height: 44px;
-  }
-  // Every row puts its plan under the name, whatever its status line holds.
-  .accountPlan {
-    flex-basis: 100%;
   }
   // Search takes its own line; the R block at the end gives sort, the chips and the count theirs.
   .rosterSearch {
@@ -1567,40 +1058,14 @@ $table-tiers: (
     margin-right: auto;
     font-size: 13px;
   }
-  .pool {
-    padding: 12px;
-  }
-  // Name row, then count and chip; the actions follow as their own row.
-  .poolTitle {
-    gap: 7px;
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    > h2 {
-      min-width: 0;
-    }
-  }
-  .poolMeta {
-    grid-column: 1 / -1;
-    grid-row: 2;
-  }
-  .headline strong {
-    font-size: 40px;
-  }
-  .forecast {
-    margin-top: 4px;
-  }
   .chartReadout {
     text-align: left;
     min-height: 0;
     margin-top: 0;
   }
   .chartReadout,
-  .accountStatus,
   .badge,
-  .metricLabel,
-  .balanceContext,
-  .coverage,
-  .stats dt {
+  .metricLabel {
     font-size: 14px;
   }
   .grid text,
@@ -1633,337 +1098,9 @@ $table-tiers: (
   }
 }
 
-@media (max-width: 640px) {
-  .statsHeading {
-    margin-bottom: 4px !important;
-  }
-  .balanceContext {
-    margin-top: 2px !important;
-  }
-}
-
 .combined {
   --pool-accent: var(--text-secondary);
   margin-bottom: 20px;
-}
-.graphHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 32px;
-  margin-bottom: 4px;
-  h2 {
-    font-size: 16px;
-  }
-}
-
-.page .expandAccounts {
-  white-space: nowrap;
-  flex-shrink: 0;
-  background: var(--bg-tertiary);
-}
-.accountDisclosure {
-  grid-column: 1;
-  grid-row: 1;
-  align-self: start;
-  margin-top: 0;
-  color: var(--text-primary);
-  transform: rotate(-90deg);
-}
-.account[open] .accountDisclosure {
-  transform: none;
-}
-// A closed row centres its text on the first line; the chevron follows it.
-.account:not([open]) .accountDisclosure {
-  align-self: center;
-}
-// Stacked rows hold name, plan and a two-line reset chip, so the chevron sits on the name's line
-// rather than at the middle of that block (G10b).
-@include block-rows {
-  .account:not([open]) .accountDisclosure {
-    align-self: start;
-  }
-}
-.accounts > h3 .accountHeadingLabel {
-  color: var(--text-primary);
-  font-weight: 600;
-}
-.account > summary > strong {
-  grid-row: 1;
-  align-self: start;
-}
-.limits li > span:first-child {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  white-space: nowrap;
-}
-// Phone labels say "remaining", so they may wrap inside their column instead of running into the bar.
-@include block-rows {
-  .limits li > span:first-child {
-    white-space: normal;
-  }
-}
-// Phones: each limit's label takes its own line above its bar and value, so it never wraps.
-@media (max-width: 640px) {
-  .limits li > span:first-child {
-    grid-area: 1 / 1 / 2 / -1;
-    white-space: nowrap;
-  }
-  .limits li .limitBar {
-    grid-area: 2 / 1 / 3 / 3;
-  }
-  .limits li strong {
-    grid-area: 2 / 3;
-  }
-}
-.limitWarning {
-  display: inline-flex;
-  flex-shrink: 0;
-  color: $pool-error;
-}
-.limits small {
-  font-size: 14px;
-}
-.account[open] {
-  display: grid;
-  grid-template-rows: auto 1fr;
-  &::details-content {
-    align-self: end;
-  }
-}
-@media (max-width: 640px) {
-  .accounts > h3 {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 4px 8px;
-  }
-  .page .expandAccounts {
-    margin-right: 0;
-  }
-}
-
-.accountName {
-  align-self: start;
-}
-.accounts {
-  padding-inline: 4px;
-}
-@media (max-width: 640px) {
-  .accounts > h3 {
-    padding: 4px 0;
-  }
-}
-
-// Wide screens: one heading row, then one line per account with a column per limit.
-@media (min-width: 901px) {
-  .pool {
-    // Sized from the table's own width, never from a row's content, so every row of a card has the
-    // same columns. The Manual resets track (--plan-track; the plan now sits under the name) fits
-    // "2 weekly · 1 Fable" (about 115px); a longer kind list wraps at its " · ". Account is as wide as an address and its reset badge (the cap), unless that would take the
-    // bars below their target (--bar-target, set by the width media blocks at the end).
-    --name-cap: clamp(160px, 18vw, 330px);
-    --plan-track: 120px;
-    --col-gap: 12px;
-    --bar-target: 0px;
-    .accountGrid {
-      // What a limit column needs besides its bar: the value column and the gap before the bar
-      // (3.6em at 14px, 8px), plus the status slot (Low mark or Unavailable, 4px margin) in a column
-      // that has one. Columns: chevron, Account, Plan, the limits and, when the counted limit has no
-      // column of its own, the 128px total.
-      --fixed: calc(20px + var(--plan-track) + (var(--limit-cols) + 3) * var(--col-gap) + 128px);
-      --need: calc(var(--limit-cols) * 59px + var(--slotted-cols, 0) * 54px);
-      // Sized for the page's widest table, not the card's own, so Account, Manual resets and the first
-      // limit start at one x in every card (G14).
-      --name-track: max(
-        var(--name-floor, 160px),
-        min(
-          var(--name-cap),
-          calc(
-            100% - 20px - var(--plan-track) - (var(--page-cols) + 2) * var(--col-gap) -
-              var(--page-cols) * (59px + var(--bar-target)) - var(--page-slots) * 54px
-          )
-        )
-      );
-      --limit-bar: calc(
-        (100% - var(--fixed) - var(--name-track) - var(--need)) / var(--limit-cols)
-      );
-      --limit-plain: calc(var(--limit-bar) + 59px);
-      --limit-slotted: calc(var(--limit-bar) + 59px + 54px);
-      &[data-balance-column='false'] {
-        --fixed: calc(20px + var(--plan-track) + (var(--limit-cols) + 2) * var(--col-gap));
-      }
-    }
-  }
-}
-// The tracks and cells below apply while the Accounts section has room for the table (H2-X).
-@include wide-table {
-  .pool {
-    .accountHead,
-    .account > summary {
-      display: grid;
-      // The limit tracks share what's left after Account and Plan, so a card with two limits ends at
-      // the row's right edge like one with three. Each track is its column's needs plus an equal
-      // bar, so the bars of a card are as long as each other. A roster that reports no limits (a retired
-      // source) has no tracks: React drops the empty property, so the empty fallback keeps the row valid.
-      grid-template-columns:
-        20px var(--name-track) var(--plan-track)
-        var(--limit-tracks, )
-        128px;
-      justify-content: start;
-      column-gap: var(--col-gap);
-      align-items: center;
-    }
-    .accountHead {
-      position: sticky;
-      top: 0;
-      z-index: 1;
-      // Header labels share a top line even when one carries a second caption line.
-      align-items: start;
-      padding: 8px 10px;
-      color: var(--text-tertiary);
-      font-size: 12px;
-      letter-spacing: 0.02em;
-      background: transparent;
-      span {
-        grid-row: 1;
-      }
-      span:last-child {
-        text-align: right;
-        white-space: nowrap;
-      }
-    }
-    .account[open] > summary {
-      align-items: start;
-    }
-    .account > summary {
-      // The Account cell holds the name over its plan, and the Manual resets cell beside it holds
-      // what can be used now over what is held, so every row is two lines and nothing crosses a
-      // column (G9). The name's chip is the phones' form of that cell.
-      > .accountName {
-        grid-column: 2;
-        grid-row: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-        gap: 0;
-      }
-      .accountResetMarker {
-        display: none;
-      }
-      > .resetCell {
-        grid-column: 3;
-        grid-row: 1;
-        display: flex;
-        flex-direction: column;
-        align-items: flex-start;
-      }
-      > .accountStatus {
-        grid-column: 2 / 4;
-        grid-row: 2;
-      }
-      // Values sit on the name's line; a status line below the name never shifts them.
-      > strong {
-        grid-column: -2;
-        grid-row: 1;
-        font-weight: 600;
-      }
-    }
-    .account:not([open]) > summary > strong {
-      align-self: center;
-    }
-    .account > summary {
-      > .limits {
-        display: contents;
-        li {
-          grid-column: calc(var(--col) + 3);
-          grid-row: 1;
-          display: grid;
-          // Status slot (zero wide unless the column has a Low or Unavailable row), value, bar. The slot
-          // and value are the strong's own columns, so every row of a column starts its bar at one x.
-          grid-template-columns: max-content 3.6em minmax(24px, 1fr);
-          align-items: center;
-          gap: 0;
-          strong {
-            grid-column: 1 / 3;
-            grid-row: 1;
-            display: grid;
-            grid-template-columns: subgrid;
-            column-gap: 0;
-            align-items: center;
-            justify-content: stretch;
-          }
-          .limitBar {
-            grid-column: 3;
-            grid-row: 1;
-            margin-inline-start: 8px;
-          }
-          small {
-            grid-column: 1 / -1;
-            grid-row: 2;
-            font-size: var(--caption-size);
-            // At 13px a date no longer fits a 1100px column on one line; it wraps inside its own
-            // column ("Resets Oct 28," over "12:00 PM UTC") instead of running into the next one.
-            white-space: normal;
-          }
-          &[data-missing='true'] em {
-            grid-column: 1 / -1;
-            grid-row: 1;
-            color: var(--text-tertiary);
-            font-size: 13px;
-            font-style: normal;
-          }
-          > span:first-child {
-            position: absolute;
-            width: 1px;
-            height: 1px;
-            overflow: hidden;
-            clip-path: inset(50%);
-          }
-        }
-      }
-    }
-    .account[data-status='no-limit'] .accountStatus {
-      display: none;
-    }
-    // The limit that feeds the pool is marked in its header; its value isn't repeated.
-    .accountHead span[data-counted='true'] {
-      color: var(--text-secondary);
-      font-weight: 600;
-      small {
-        display: block;
-        color: var(--caption-color);
-        font-size: var(--caption-size);
-        font-weight: 400;
-      }
-    }
-    [data-balance-column='false'] {
-      .accountHead,
-      .account > summary {
-        // As above: the limits share the rest of the row.
-        grid-template-columns: 20px var(--name-track) var(--plan-track) var(--limit-tracks, );
-      }
-      // Here the last header is a limit's, not the balance's: it wraps inside its track like the others.
-      .accountHead span:last-child {
-        text-align: left;
-        white-space: normal;
-      }
-      .account > summary > strong {
-        display: none;
-      }
-    }
-  }
-}
-.page .showAll {
-  margin: 10px 0 4px 10px;
-  padding: 4px 12px;
-  background: transparent;
-  border-color: var(--hairline);
-  border-radius: 999px;
-  color: var(--text-secondary);
-  font-size: 13px;
 }
 
 // Long rosters: find one account, or put the lowest first.
@@ -2036,25 +1173,6 @@ $table-tiers: (
     margin-left: 0;
   }
 }
-// On a phone a long roster shows the active window, plus any low limit in the same block the
-// short rosters use; the other limits open with the row.
-@media (max-width: 640px) {
-  .pool .accountGrid[data-large='true'] .account:not([open]) .limits {
-    &:not(:has([data-low='true'], [data-counted='true'])) {
-      display: none;
-    }
-    li:not([data-low='true'], [data-counted='true']) {
-      display: none;
-    }
-  }
-}
-
-.account[data-status='no-limit'] .accountStatus {
-  color: var(--text-tertiary);
-}
-.headline[data-no-limit='true'] strong {
-  color: var(--text-secondary);
-}
 
 // With a mouse the controls can be slimmer; touch and narrow layouts keep 44px targets.
 @media (min-width: 901px) and (pointer: fine) {
@@ -2078,32 +1196,6 @@ $table-tiers: (
   .page .errorNotice button {
     min-height: 40px;
   }
-  .account > summary {
-    min-height: 40px;
-  }
-}
-
-// A small badge after the account name; tinted when one can be used now.
-.accountResetMarker {
-  display: inline-block;
-  margin-left: 8px;
-  padding: 0 8px;
-  // A read-only status tag: flat corners (4px) distinguish it from clickable rounded pills.
-  border: 0;
-  border-radius: 4px;
-  background: color-mix(in srgb, var(--text-primary) 10%, transparent);
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 20px;
-  white-space: nowrap;
-  vertical-align: 1px;
-  // Usable now: brighter, in a neutral tone, so the provider colour keeps its one meaning.
-  &[data-usable] {
-    color: var(--text-primary);
-  }
-}
-.account[open] .accountResetMarker {
-  display: none;
 }
 
 .resetDialog {
@@ -2142,7 +1234,7 @@ $table-tiers: (
 }
 // The drawer's facts start under the account name, past the disclosure chevron.
 .accountFacts {
-  padding: 12px 10px 16px 38px;
+  padding: 12px 18px 16px 42px;
 }
 
 /* G12 */
@@ -2152,7 +1244,8 @@ $table-tiers: (
 // value-right rows split by hairlines. One row from a 960px drawer; from 600px, Usage beside Billing
 // with Manual resets across under them; stacked below (Manual resets first on phones, where PoolCard
 // puts it first in the DOM).
-.pool {
+.page {
+  --fact-accent: var(--pool-accent);
   --card-bg: #121212;
   --card-strip: #0c0c0c;
   --card-cell: #0a0a0a;
@@ -2167,8 +1260,8 @@ $table-tiers: (
   align-items: stretch;
   gap: 12px;
 }
-.pool .factsLayout > section,
-.pool .factsLayout > section[data-tone='accent'] {
+.accountFacts .factsLayout > section,
+.accountFacts .factsLayout > section[data-tone='accent'] {
   grid-column: auto;
   grid-row: auto;
   display: flex;
@@ -2261,7 +1354,7 @@ $table-tiers: (
   }
 }
 // Manual resets: the accent card, its strip tinted, Use reset at the strip's right end.
-.pool .factsLayout > section[data-tone='accent'] {
+.accountFacts .factsLayout > section[data-tone='accent'] {
   border-color: color-mix(in srgb, var(--pool-accent) 30%, transparent);
   background:
     radial-gradient(
@@ -2311,12 +1404,12 @@ $table-tiers: (
 }
 // Expires: the label, then the expiry lines under it across the card, one line each (badge, date,
 // time left).
-.pool .factsLayout > section > dl > div:has(.resetExpiries) > dd {
+.accountFacts .factsLayout > section > dl > div:has(.resetExpiries) > dd {
   flex-basis: 100%;
   margin: 6px 0 0;
   text-align: left;
 }
-.pool .factsLayout .resetExpiries {
+.accountFacts .factsLayout .resetExpiries {
   gap: 6px;
   li {
     flex-wrap: wrap;
@@ -2328,7 +1421,7 @@ $table-tiers: (
 // The list cards are never narrower than a label beside a date (about 350px for Usage, 290px for
 // Billing), so values keep their line and their edge.
 @container drawer-facts (min-width: 660px) {
-  .pool .factsLayout {
+  .accountFacts .factsLayout {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     > section[data-tone='accent'] {
       grid-column: 1 / -1;
@@ -2339,7 +1432,7 @@ $table-tiers: (
 // Usage holds "Predicted empty (weekly)" beside its date (about 370px), Billing "Active since"
 // beside one (about 282px).
 @container drawer-facts (min-width: 1000px) {
-  .pool .factsLayout {
+  .accountFacts .factsLayout {
     grid-template-columns: minmax(372px, 1.2fr) minmax(282px, 0.85fr) minmax(320px, 1fr);
     > section[data-tone='accent'] {
       grid-column: auto;
@@ -2347,8 +1440,8 @@ $table-tiers: (
   }
 }
 @media (max-width: 640px) {
-  .pool .factsLayout > section,
-  .pool .factsLayout > section[data-tone='accent'] {
+  .accountFacts .factsLayout > section,
+  .accountFacts .factsLayout > section[data-tone='accent'] {
     > header {
       padding: 8px 13px;
     }
@@ -2364,16 +1457,6 @@ $table-tiers: (
 // A date never breaks inside itself.
 .nowrap {
   white-space: nowrap;
-}
-
-// The page's count sits beside the control that changes it.
-.rosterFooter {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  .showAll {
-    margin-right: 0;
-  }
 }
 
 // Phones fold the view settings behind an options button under the date row; wide screens show them.
@@ -2405,230 +1488,10 @@ $table-tiers: (
   font-size: 17px;
 }
 
-// A definition of the selected rate, as the Combined usage summary's note.
-.rateDefinition {
-  margin: 4px 0 8px;
-  color: var(--text-secondary);
-  font-size: 13px;
-}
-
 // The drawer's Use reset is a pill like every other action here; the page's button reset
 // would otherwise round it as a rectangle.
 .page .accountFacts button {
   border-radius: 999px;
-}
-
-/* C1 */
-// Card header. Row 1: identity on the left, actions on the right (the actions take their own row
-// under the identity when both don't fit). Row 2: the headline, then the facts, which are sized to
-// their content and sit directly after it. The facts follow the card's own width, not the screen's.
-.poolHeader {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 10px 48px;
-  container: poolHeader / inline-size;
-}
-.poolIdentity {
-  display: flex;
-  flex: 1 0 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 16px;
-}
-.poolTitle {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-.poolHeader .headline {
-  flex: 0 1 auto;
-  max-width: 100%;
-  margin-top: 0;
-}
-
-// The same labelled pills on provider and Combined cards, at every width.
-.reorder {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-left: auto;
-}
-.page .reorder button,
-.page .reorder button.graphToggle[aria-pressed='true'] {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  width: auto;
-  min-width: 0;
-  height: 32px;
-  min-height: 32px;
-  padding: 0 12px;
-  border-color: var(--hairline-soft);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1;
-  white-space: nowrap;
-  svg {
-    flex: none;
-  }
-}
-.page .reorder button:hover,
-.page .reorder button.graphToggle[aria-pressed='true']:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-// 44px for touch: coarse pointers, and every phone width (a phone's pointer type is not always reported).
-@media (pointer: coarse), (max-width: 640px) {
-  .page .reorder button,
-  .page .reorder button.graphToggle[aria-pressed='true'] {
-    height: 44px;
-    min-height: 44px;
-  }
-}
-@media (max-width: 640px) {
-  // Phones: name row, count and chip row, then the actions, from the left.
-  .poolIdentity > .reorder,
-  .pool > .poolHeader > .reorder {
-    flex-basis: 100%;
-    justify-content: flex-start;
-    margin-left: 0;
-  }
-  // The actions follow the headline, facts and status note, right above the chart, so a card's title
-  // and its number read together (G11). The identity row lends its title to the header for that.
-  .pool > .poolHeader > .poolIdentity {
-    display: contents;
-    > .poolTitle {
-      flex: 1 0 100%;
-    }
-  }
-}
-
-// Facts, narrow cards first: label left, value right, full width under the headline.
-.statsBlock {
-  display: grid;
-  flex: 1 0 100%;
-  gap: 8px;
-  min-width: 0;
-}
-.statsHeading {
-  margin-bottom: 4px !important;
-}
-.stats {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 4px;
-  > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: baseline;
-    gap: 2px 8px;
-  }
-  dt {
-    margin: 0;
-  }
-  dd {
-    font-size: 14px;
-    text-align: right;
-    white-space: nowrap;
-  }
-  small {
-    grid-column: 2;
-    margin: 0;
-    text-align: right;
-  }
-}
-// Cards from 720px wide (672px inside the padding): Now beside Forecast, Forecast in two columns.
-@container poolHeader (min-width: 672px) {
-  .statsBlock {
-    display: flex;
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    align-items: flex-start;
-    gap: 8px 40px;
-  }
-  .statsHeading {
-    margin-bottom: 6px !important;
-  }
-  .statsGroup {
-    min-width: 0;
-  }
-  // Facts are content-sized and left-aligned; they share one row whenever the card has room and
-  // wrap only when it hasn't.
-  .stats {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 8px 28px;
-    > div {
-      display: block;
-    }
-    dt {
-      margin-bottom: 4px;
-      white-space: nowrap;
-    }
-    dd {
-      font-size: 15px;
-      text-align: left;
-    }
-    small {
-      text-align: left;
-    }
-  }
-}
-
-// Phone limit rows put each label on its own line, so the 7.5em label column only widened the grid
-// past a 320px card and clipped the values ("62." for "62.8%"). The bar still spans the same width
-// wherever the card is wider. (Accounts are C3's: drop this if C3 reworks the grid.)
-@media (max-width: 640px) {
-  .limits {
-    grid-template-columns: 4em minmax(24px, 1fr) minmax(4.6em, max-content);
-  }
-}
-
-// At 1100px the account table's tracks (name 18vw = 198px, 16px gaps) left its columns 30px wider
-// than the grid, clipping it (found by the new laptop-1100 case). The name track's 160px cap keeps
-// it fitting. (Accounts are C3's: drop this if C3 reworks the tracks.)
-@media (min-width: 901px) and (max-width: 1199px) {
-  .pool {
-    --name-cap: 160px;
-  }
-}
-/* C3 */
-// Low: the value keeps its normal colour; the red icon and bar and the visible word carry it.
-.lowMark {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-.lowWord {
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-}
-// The icon, "Low" and the value stay on one line in every layout. A short column gives up bar
-// width (see the P1 block), never text.
-.limits li[data-low='true'] strong {
-  white-space: nowrap;
-}
-// Stale: the clock and the amber word stay together, and so does the timestamp; the line may wrap
-// between them on a narrow row or in a longer language, never out of the row.
-.staleWord {
-  white-space: nowrap;
-}
-// A phone row has no room beside the chevron for the whole line, so it starts at the row's edge.
-@media (max-width: 640px) {
-  .account[data-status='stale'] .accountStatus {
-    grid-column: 1 / -1;
-    font-size: 13px;
-  }
-}
-.staleIcon {
-  margin-inline-end: 4px;
-  vertical-align: -2px;
 }
 // One caveat per provider Accounts section, after the list and its Show more footer.
 .renewalCaveat {
@@ -2704,52 +1567,6 @@ $table-tiers: (
     transition: none;
   }
 }
-// 901-1199px, balance-less tables: 8px column gaps (instead of 12px) give a low cell room for its
-// status slot, value and a visible bar.
-@media (min-width: 901px) and (max-width: 1199px) {
-  .pool .accountGrid[data-balance-column='false'] {
-    --col-gap: 8px;
-  }
-}
-/* G */
-@media (min-width: 901px) {
-  .graphHeader {
-    column-gap: 8px;
-  }
-}
-// Phones: the heading and the toggle keep one row, so a long heading wraps inside its cell and never
-// pushes the toggle down (S1).
-@media (max-width: 640px) {
-  .graphHeader {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    align-items: start;
-    > h2 {
-      grid-area: 1 / 1;
-      display: flex;
-      align-items: center;
-      min-height: 44px;
-    }
-    > .reorder {
-      grid-area: 1 / 2;
-    }
-  }
-}
-/* H */
-// Phone card header (640px and below): row 1 is the title, account count and status chip, wrapping
-// only when they don't fit; row 2 holds the action pills; the headline starts on its own row below.
-@media (max-width: 640px) {
-  .poolTitle {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 4px 8px;
-  }
-  // The count and chip become items of the title row, so each moves to the next line on its own.
-  .poolMeta {
-    display: contents;
-  }
-}
 
 // Loading skeleton, phones: the loaded page's rows. Utility (Show emails, Auto-refresh), tabs, date,
 // Options; a Combined card with a heading and toggle row and a select row; provider cards with a
@@ -2758,11 +1575,7 @@ $table-tiers: (
   .page {
     .loadingLink,
     .loadingAction,
-    .loadingOptions,
-    .loadingToggle,
-    .loadingCount,
-    .loadingChip,
-    .loadingPills {
+    .loadingOptions {
       display: none;
     }
   }
@@ -2780,10 +1593,6 @@ $table-tiers: (
     .loadingControls {
       gap: 8px;
       margin-bottom: 8px;
-    }
-    // The loaded cards pad 12px here.
-    .loading {
-      padding: 12px;
     }
     .loadingControls .loadingRow {
       gap: 6px;
@@ -2805,57 +1614,7 @@ $table-tiers: (
       width: 100%;
       height: 44px;
     }
-    .loadingHead {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: center;
-      gap: 8px;
-      > h2 {
-        grid-column: 1;
-        grid-row: 1;
-      }
-    }
-    .loadingToggle {
-      grid-column: 2;
-      grid-row: 1;
-      width: 150px;
-      height: 44px;
-    }
-    .loadingHead > .loadingStatus {
-      grid-column: 1 / -1;
-      grid-row: 3;
-    }
-    .loadingIdentity {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 8px;
-    }
-    .loadingCount {
-      width: 72px;
-      height: 20px;
-    }
-    .loadingChip {
-      width: 128px;
-      height: 26px;
-    }
-    // The pills follow the facts on phones (G11), so the title row holds only the title, count and chip.
-    .loadingPills {
-      display: none;
-    }
-    .loadingPillsBelow {
-      display: flex;
-      gap: 8px;
-    }
-    .loadingPill {
-      width: 140px;
-      height: 44px;
-    }
   }
-}
-// The phone-only pill row after the skeleton facts; wider screens keep their pills on the title row.
-.loadingPillsBelow {
-  display: none;
 }
 
 /* R */
@@ -2883,227 +1642,12 @@ $table-tiers: (
   }
 }
 
-/* A */
-// Accounts summary: label-above-value pairs, the card's Now and Forecast pattern one step smaller, in
-// one wrapping group. A pair wraps as a unit, never inside, and its value keeps weight 500 with
-// tabular figures.
-.summaryFact {
-  display: flex;
-  flex-direction: column;
-  max-width: 100%;
-  white-space: nowrap;
-}
-.accountSummary .summaryLabel {
-  color: var(--caption-color);
-  font-size: var(--caption-size);
-  letter-spacing: 0.02em;
-  margin-bottom: 2px;
-}
-.accountSummary .summaryValue {
-  color: var(--text-primary);
-  font-size: 14px;
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-}
-/* B */
-// Phone account rows (900px and below). The header holds the chevron, name, chip and plan. The
-// limits follow as blocks, the active window first: one line (label left, value right) over its
-// bar, and a limit's reset line directly under its bar. The list takes no box of its own, so the
-// stale line sits under the name and plan (H1-P), and every bar track spans the block's full width.
-.unavailableWord {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-.limitBar[data-empty] {
-  display: none;
-}
-@include tablet-rows {
-  // Rows without blocks keep label | bar | value on one line.
-  .limits li strong {
-    grid-column: 3;
-    grid-row: 1;
-  }
-  .limits li .limitBar {
-    grid-column: 2;
-    grid-row: 1;
-  }
-}
-@include block-rows {
-  .account[data-phone-blocks] {
-    > summary {
-      grid-template-columns: 20px minmax(0, 1fr) minmax(4.6em, max-content);
-      row-gap: 3px;
-      padding-block: 4px;
-      > strong {
-        display: none;
-      }
-      > .accountName {
-        grid-column: 2 / -1;
-      }
-      > .accountStatus {
-        grid-row: 3;
-      }
-      > .limits {
-        display: contents;
-        > li {
-          grid-column: 2 / -1;
-          grid-template-columns: subgrid;
-          row-gap: 2px;
-          // The label may run under the shared value column (its own value is short) but leaves
-          // room for its value ("Low" value: icon, word and figure), and wraps only where a narrow
-          // card needs it to.
-          > span:first-child {
-            grid-area: 1 / 1 / 2 / -1;
-            max-width: calc(100% - 3.4em - 8px);
-            line-height: 1.35;
-            white-space: normal;
-          }
-          &[data-low='true'] > span:first-child {
-            max-width: calc(100% - 7.4em - 8px);
-          }
-          > strong {
-            grid-area: 1 / 2;
-          }
-          // The track spans the block's whole width, under the label and value line, so the same
-          // value draws the same length in every row, whatever its value text or Low word.
-          > .limitBar {
-            grid-area: 2 / 1 / 3 / -1;
-          }
-          > small {
-            grid-area: 3 / 1 / 4 / -1;
-            color: var(--caption-color);
-            font-size: var(--caption-size);
-          }
-          // The active value spans both columns, so a wide "Low" value never widens the shared column
-          // and squeezes the other limits' labels. The active window's label and value keep weight 600,
-          // which marks the selected balance.
-          &[data-counted='true'] {
-            grid-row: 2;
-            > span:first-child,
-            > strong,
-            > em {
-              font-weight: 600;
-            }
-            > strong {
-              grid-column: 1 / -1;
-              justify-self: end;
-            }
-          }
-          // A missing or unlimited active window keeps its reason, with no track.
-          &[data-missing='true'][data-counted='true'] {
-            display: grid;
-            grid-template-columns: max-content minmax(0, 1fr);
-            column-gap: 8px;
-            > span:first-child {
-              grid-area: 1 / 1;
-              max-width: none;
-              color: var(--text-secondary);
-              white-space: nowrap;
-            }
-            > em {
-              grid-area: 1 / 2;
-              color: var(--text-secondary);
-              font-size: 14px;
-              font-style: normal;
-              text-align: right;
-            }
-          }
-        }
-      }
-    }
-    // The block says an unavailable window; the status line doesn't repeat it. An expired sign-in
-    // keeps its line: the block can't say why.
-    &[data-status='error']:not([data-signin-expired]) .accountStatus,
-    &[data-status='missing-window'] .accountStatus {
-      display: none;
-    }
-    .limitDash {
-      display: none;
-    }
-    // Same amber as the wide table's "Weekly quota unavailable", with its warning icon.
-    .unavailableWord {
-      position: static;
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      width: auto;
-      height: auto;
-      overflow: visible;
-      clip-path: none;
-      color: var(--warning-text);
-    }
-    .limitBar[data-empty] {
-      display: block;
-      border: 1px dashed var(--text-tertiary);
-      background: transparent;
-    }
-  }
-}
-
-// Phone provider header (640px and below): title, count and chip share a line while every card's fits;
-// when any card's doesn't, the page sets data-chip-line (usePhoneChipLine) and every card's count and
-// chip take a second line together, so a page never mixes the two and a long source label never squeezes
-// the count. The action row stays as shipped.
-@media (max-width: 640px) {
-  .pools[data-chip-line] .poolTitle {
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
-    align-items: center;
-    > .poolMeta {
-      display: flex;
-      grid-column: 1 / -1;
-      flex-wrap: wrap;
-      align-items: center;
-      gap: 4px 12px;
-    }
-  }
-}
-
 // A disabled Use reset keeps the panel's subdued dashed outline; the page's own dimmed
 // `button:disabled` would otherwise repaint its border and text.
 .page .accountFacts section button:disabled {
   border: 1px dashed color-mix(in srgb, var(--text-secondary) 65%, transparent);
   background: transparent;
   color: var(--text-secondary);
-}
-
-/* H1-P */
-// Phone account rows, Forecast facts and the "counts toward total" cue (900px and below).
-// One line per card says what the bold limit is; the wide table says it under the column header.
-.phoneCountsNote {
-  margin: 0;
-  padding: 6px 10px 2px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  // Two even lines when it wraps beside Expand all, never a lone "total" (G10).
-  text-wrap: balance;
-  @include wide-table {
-    display: none;
-  }
-}
-@include block-rows {
-  // The stale line belongs to the account: directly under the name and plan, above the first block.
-  .account[data-phone-blocks][data-status='stale'] > summary {
-    > .accountStatus {
-      grid-row: 2;
-    }
-    > .limits > li[data-counted='true'] {
-      grid-row: 3;
-    }
-  }
-  // The whole header is the toggle (the summary): an open row's header carries a fill beyond the
-  // chevron's turn, and a press shows it before the row moves.
-  .account[open] > summary {
-    background: var(--fill-hover);
-  }
-  .account > summary:active {
-    background: var(--fill-hover);
-  }
-  // Now and Forecast facts read label over value, as on wide cards; the H2-C block lays them out.
 }
 
 /* H1-C */
@@ -3167,8 +1711,39 @@ $table-tiers: (
     .dateNavigation {
       margin-left: auto;
     }
+    // The view settings and the dates share the second row.
     .toolbar {
-      flex: 1 0 100%;
+      flex: 1 1 auto;
+      width: max-content;
+      max-width: 100%;
+      margin-bottom: 0;
+      column-gap: 8px;
+    }
+    row-gap: 8px;
+    margin-bottom: 8px;
+  }
+}
+// At laptop widths the word "Current" is what pushes the dates onto a third row.
+@media (min-width: 641px) and (max-width: 1599px) {
+  .controls .dateNavigation .dateDot {
+    display: none;
+  }
+  .controls .dateNavigation span.todayState {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+}
+// Phones read the dates before the settings, which fold into an overlay under them.
+@media (max-width: 640px) {
+  .controls {
+    display: flex;
+    flex-direction: column;
+    .toolbar {
+      order: 1;
     }
   }
 }
@@ -3192,9 +1767,6 @@ $table-tiers: (
 // Labelled pills share one height at 901px up with a mouse (36px, the page's own); Show N more takes
 // Expand all's filled style.
 @media (min-width: 901px) and (pointer: fine) {
-  .page .reorder button,
-  .page .reorder button.graphToggle[aria-pressed='true'],
-  .page .pool .expandAccounts,
   .privacy,
   .accountLink {
     height: 36px;
@@ -3204,14 +1776,6 @@ $table-tiers: (
   .accountLink {
     padding-block: 0;
   }
-}
-// Expand all inherits its weight from the Accounts heading, so both pin it.
-.page .expandAccounts,
-.page .showAll {
-  font-weight: 500;
-}
-.page .showAll {
-  background: var(--bg-tertiary);
 }
 // Loading skeleton, 641px up: the date navigator sits at the end of the tabs row, as it does loaded.
 @media (min-width: 641px) {
@@ -3241,101 +1805,6 @@ $table-tiers: (
 .errorNotice:not([data-alone]) {
   max-width: 640px;
   padding: 16px 18px;
-}
-
-/* H1-W */
-// Wide limit cells. A column that shows a Low mark or "Unavailable" on any row has a status slot on
-// every row, as wide as its widest mark: the real mark sits in it, and hidden ghosts size the rest.
-// Phones keep the mark inline in the value, so the wrapper takes no box.
-.limitStatus {
-  display: contents;
-}
-.statusGhost,
-.missingSlot {
-  display: none;
-}
-@include wide-table {
-  // "Unavailable" reads as on phones: the warning icon and word in the warning colour over a dashed
-  // empty track; the weight follows the column (the active window's is 600).
-  .unavailableWord {
-    position: static;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-    color: var(--warning-text);
-    // The Low word's size, so a column's status slot is no wider than it must be for the bars.
-    font-size: 13px;
-    white-space: nowrap;
-  }
-  .limits li .unavailableWord {
-    font-weight: 400;
-  }
-  .limits li[data-counted='true'] .unavailableWord {
-    font-weight: 600;
-  }
-  .limitBar[data-empty] {
-    display: block;
-    border: 1px dashed var(--text-tertiary);
-    background: transparent;
-  }
-  // Hidden ghosts size a status slot to its widest mark: the same icon box, gap and word as the Low
-  // mark, and as the Unavailable word.
-  .pool .account > summary > .limits li {
-    .statusGhost {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      visibility: hidden;
-      white-space: nowrap;
-      pointer-events: none;
-      &::before {
-        content: '';
-        width: 14px;
-      }
-      &::after {
-        content: attr(data-word);
-        font-size: 13px;
-        font-weight: 600;
-      }
-    }
-  }
-  .pool .account > summary > .limits li .limitStatus {
-    display: grid;
-    align-items: center;
-    justify-items: start;
-    > * {
-      grid-area: 1 / 1;
-    }
-  }
-  // The cell already says which limit is unavailable; the line under the name would say it twice.
-  .pool .account[data-unavailable-cell] {
-    &[data-status='error']:not([data-signin-expired]),
-    &[data-status='missing-window'] {
-      > summary > .accountStatus {
-        display: none;
-      }
-    }
-  }
-}
-// Bars stay long (S13): each bar in the table is at least 100px from 1440 and 90px from 1280 (the
-// targets leave 2-4px for a slot a little wider than the 54px the tracks reserve). Account takes what
-// they leave, between its 160px floor and its cap; below 1280 the bars take what Account's cap leaves.
-@media (min-width: 1280px) {
-  .pool {
-    --bar-target: 91px;
-    --col-gap: 10px;
-  }
-}
-@media (min-width: 1440px) {
-  .pool {
-    // 110px: a column whose Low mark sits after the bar (G2) still keeps a 100px bar.
-    --bar-target: 110px;
-    --col-gap: 12px;
-  }
 }
 
 // The reset confirmation: the account, the reset it uses and the limits it restores as label-above-
@@ -3395,11 +1864,6 @@ $table-tiers: (
     min-height: 44px;
   }
 }
-// Card actions get a boundary; status chips (Forecast ready) lose their fill, keeping icon and text colour.
-.page .reorder button,
-.page .reorder button.graphToggle[aria-pressed='true'] {
-  border-color: var(--action-border);
-}
 .badge,
 .badge[data-tone='warning'] {
   background: transparent;
@@ -3456,70 +1920,6 @@ $table-tiers: (
   margin-inline-start: 2px;
   color: var(--text-secondary);
 }
-// Phone stale line: the caption size and a gutter at the right; "Last reading ..." wraps as one unit.
-@media (max-width: 640px) {
-  .account[data-status='stale'] .accountStatus {
-    padding-inline-end: 12px;
-    font-size: var(--caption-size);
-  }
-  // One block under "Stale" (the separator dot is only for the inline wide layout); it wraps inside
-  // itself only when a line can't hold it.
-  .staleSince {
-    display: block;
-    max-width: 100%;
-  }
-  .staleDot {
-    display: none;
-  }
-}
-
-/* H2-C */
-// Now group in rate views: "248.4" in the value style, " of 300 points" in the headline unit's muted
-// style (same colour and weight as "points/h").
-.stats dd small {
-  color: #b5b5b5;
-  font-weight: 400;
-}
-// Phone cards (header container under 672px): every Now and Forecast fact reads label over value, in one
-// wrapping grid of two columns where the values fit; a date that doesn't fit takes a full row.
-@container poolHeader (max-width: 671px) {
-  .stats {
-    display: grid;
-    // 154px holds the longest date at the phone's 14px value size, so two columns form from a 320px
-    // fact area (a 390px phone has 324px) and a narrower one stacks single.
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 154px), 1fr));
-    gap: 8px 12px;
-    > div {
-      display: block;
-    }
-    dt {
-      margin-bottom: 4px;
-      white-space: nowrap;
-    }
-    dd {
-      font-size: 14px;
-      text-align: left;
-    }
-    small {
-      text-align: left;
-    }
-  }
-}
-// Phone summary facts sit in an even grid: two equal columns (three facts share one row) so none is left
-// alone on a second line. A pair that is wider than its column keeps its own width and wraps as a unit.
-@media (max-width: 640px) {
-  .accountSummary {
-    gap: 8px 16px;
-    > .summaryFact {
-      flex: 1 1 calc(50% - 8px);
-      min-width: max-content;
-    }
-    // Three pairs share one row when they fit; the spare width is split evenly.
-    &:has(> :nth-child(3):last-child) > .summaryFact {
-      flex-basis: max-content;
-    }
-  }
-}
 // Data collection: label-above-value pairs in one row, the Accounts summary facts' style.
 .footerFacts {
   display: flex;
@@ -3539,93 +1939,6 @@ $table-tiers: (
     color: var(--text-primary);
     font-size: 14px;
     font-weight: 500;
-  }
-}
-
-/* H2-F */
-// The account name's own element (capture checks click it). Minimize no longer truncates it: it wraps
-// within its label like the rest of the table.
-.accountText {
-  overflow-wrap: anywhere;
-}
-
-/* H2-G */
-// The card header's "N accounts" is a quiet link to the roster below the chart: same place and text as the
-// plain count it replaces, underlined on hover, 28px tall with a mouse and 44px on phones and touch.
-.page .poolMeta .accountsJump {
-  display: inline-flex;
-  align-items: center;
-  min-width: 0;
-  min-height: 28px;
-  margin-inline: -4px;
-  padding: 0 4px;
-  border: 0;
-  border-radius: 4px;
-  background: transparent;
-  color: #b5b5b5;
-  font-size: 13px;
-  line-height: 1.5;
-  text-underline-offset: 3px;
-  &:hover {
-    background: transparent;
-    color: var(--text-primary);
-    text-decoration: underline;
-  }
-}
-@media (max-width: 640px), (pointer: coarse) {
-  // The extra height is hit area only: negative block margins keep the header line as tall as before.
-  .page .poolMeta .accountsJump {
-    min-height: 44px;
-    margin-block: -8px;
-  }
-}
-// The heading takes focus from the jump; its ring shows for keyboard use only.
-.accounts > h3:focus:not(:focus-visible) {
-  outline: none;
-}
-// Stacked rows (phones, tablets and narrow tables): a closed row's name cell reads name, plan, then the
-// reset chip on a line of its own, in every row, so chips start at one edge instead of trailing names
-// of different lengths or sitting beside the plan in some rows and under it in others (G9).
-@include block-rows {
-  .pool .account:not([open]) .accountName {
-    > .accountLabel {
-      display: contents;
-    }
-    .accountText {
-      flex-basis: 100%;
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    .accountPlan {
-      flex-basis: 100%;
-      order: 1;
-    }
-    // The chip's two lines (usable, then held) stack inside one tag (G10).
-    .accountResetMarker {
-      order: 2;
-      display: inline-flex;
-      flex-direction: column;
-      align-items: flex-start;
-      max-width: 100%;
-      margin-left: 0;
-      margin-top: 2px;
-      padding-block: 1px;
-    }
-  }
-}
-
-/* H2-INT */
-// The usable reset chip ("Manual resets 2 · 2 usable") is wider than the 160px Account column the 901–1199px
-// table gives it. There it may break at its " · " (each part stays whole), so it never runs into the Plan
-// column; elsewhere it stays on one line.
-.resetChipPart {
-  white-space: nowrap;
-}
-@media (min-width: 901px) and (max-width: 1199px) {
-  .accountResetMarker[data-usable] {
-    max-width: 100%;
-    white-space: normal;
-    vertical-align: top;
   }
 }
 
@@ -3666,15 +1979,6 @@ $table-tiers: (
     row-gap: 2px;
   }
 }
-// Read by screen readers only (the Manual resets cell's "Not reported" behind its quiet dash).
-.visuallyHidden {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
 // A Claude reset's kind leads its expiry line as a quiet neutral badge, the same for every kind.
 .resetKind {
   padding: 0 6px;
@@ -3694,10 +1998,6 @@ $table-tiers: (
   [data-kind] {
     white-space: nowrap;
   }
-}
-.accountSummary > .summaryFact:has(.resetKindTotals) {
-  white-space: normal;
-  min-width: fit-content;
 }
 
 /* G1 */
@@ -3763,64 +2063,6 @@ $table-tiers: (
   }
 }
 
-// Wide Accounts table: the name and its plan share the name cell (the limit cells follow the G10 block).
-@include wide-table {
-  .pool .account > summary {
-    .accountLabel {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 2px 8px;
-    }
-    .accountResetMarker {
-      margin-left: 0;
-    }
-  }
-}
-@media (min-width: 1600px) {
-  .pool {
-    --name-cap: 360px;
-  }
-}
-
-// Accounts heading row: pin Expand all to the top-right of the Accounts title so summary facts
-// never crowd it on phones or float disconnected from the heading on wide screens.
-.accounts > h3 {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 6px 12px;
-  > .accountsHeading {
-    display: contents;
-    > span:first-child {
-      grid-column: 1;
-      grid-row: 1;
-      align-self: center;
-    }
-    > .accountSummary {
-      grid-column: 1 / -1;
-      grid-row: 2;
-      margin-top: 2px;
-    }
-  }
-  > .expandAccounts {
-    grid-column: 2;
-    grid-row: 1;
-    align-self: center;
-  }
-}
-
-// Secondary action pills (Expand all, Show N more) share the bordered ghost style of card actions.
-.page .expandAccounts,
-.page .showAll {
-  border: 1px solid var(--action-border);
-  background: transparent;
-  color: var(--text-primary);
-  &:hover:not(:disabled) {
-    background: var(--bg-hover);
-  }
-}
-
 // Long roster toolbar: keep the match count in one stable row directly above the table in all
 // filter states, give the Sort select chevron breathing room, and align Show more flush with rows.
 .rosterCount {
@@ -3829,53 +2071,6 @@ $table-tiers: (
 }
 .rosterSort select {
   padding-inline-end: 20px;
-}
-.rosterFooter {
-  padding-left: 0;
-}
-
-// Phone typography and vertical rhythm: section titles >= values > fact labels, clearer separation
-// between Now and Forecast, and stronger account row boundaries while keeping UTC dates inside 154px.
-@media (max-width: 640px) {
-  .statsBlock {
-    gap: 14px 24px;
-  }
-  .statsHeading {
-    font-size: 14px;
-    color: var(--text-primary);
-  }
-  .stats dt {
-    font-size: 13px;
-  }
-  .stats dd {
-    font-size: 14px;
-    font-weight: 500;
-  }
-}
-@media (min-width: 641px) and (max-width: 1000px) {
-  .statsBlock {
-    row-gap: 14px;
-  }
-}
-@include block-rows {
-  .account[data-phone-blocks] > summary {
-    padding-block: 5px;
-  }
-  // Align the stale line flush with the account name and bars, keeping only "Stale" + icon amber.
-  .account[data-phone-blocks][data-status='stale'] > summary > .accountStatus {
-    grid-column: 2 / -1;
-    .staleSince {
-      color: var(--text-secondary);
-    }
-  }
-  // Carry the expanded surface through both the account header and its fact panel on phones.
-  .account[open] {
-    background: var(--fill-soft);
-    border-radius: var(--radius-md);
-    > summary {
-      background: transparent;
-    }
-  }
 }
 
 // Phone reset confirmation: stack the facts in a single clean column instead of a ragged 2+1+1.
@@ -3913,15 +2108,6 @@ $table-tiers: (
     gap: 8px 12px;
   }
 }
-
-// Vertical alignment rails: snap card inner content, Accounts headers/rows, footer, toolbar row 2,
-// KPI-to-Facts columns, and Claude/Codex table columns onto consistent vertical lines.
-.accounts {
-  padding-inline: 0;
-}
-.phoneCountsNote {
-  padding-inline: 0;
-}
 .footer {
   padding-inline: 0;
 }
@@ -3940,123 +2126,11 @@ $table-tiers: (
   }
 }
 
-// Wide card headers: lock Now and Forecast onto consistent vertical rails across Claude, Codex,
-// Remaining, Drain rate, Burn rate, and Ultra by reserving a uniform hero width.
-@media (min-width: 1280px) {
-  .poolHeader .headline {
-    min-width: 288px;
-  }
-}
-
-// Wide Accounts tables: deterministic Account cap and Plan width per viewport so Account,
-// Plan, and 5-hour remaining align on identical vertical lines across Claude, Codex, and every
-// standard/degraded state, while still respecting the bar-length floor when all 3 columns carry
-// a Low/Unavailable status slot (e.g. wide-minimized-1440).
-// G9: the Plan column became the 120px Manual resets column. Below 1280px Account takes the width it gave
-// up, so a masked address ("ada•••ce@ma•••.com", about 162px) stays on one line; wider screens give it to
-// the bars.
-@media (min-width: 901px) {
-  .pool {
-    --plan-track: 120px;
-    --name-cap: 180px;
-  }
-}
-@media (min-width: 1280px) {
-  .pool {
-    --plan-track: 120px;
-    // 214px still fits a masked address and keeps a 1280px three-limit card's bars at 90px or more.
-    --name-cap: 214px;
-  }
-}
-@media (min-width: 1600px) {
-  .pool {
-    --plan-track: 120px;
-    --name-cap: 360px;
-  }
-}
-// G11: when no card has more than two limit columns, from 1100px the Manual resets column fits two
-// kinds with "held" ("1 weekly · 2 Fable held", about 149px). Three-limit cards keep 120px, so their bars
-// keep the 1280px floor; every card on the page shares the width, so the columns still line up.
-@media (min-width: 1100px) {
-  .pools[data-wide-resets] .pool {
-    --plan-track: 152px;
-  }
-}
-
-// Align wide table chevrons, rows, and right edges flush with the card's inner content rails;
-// start expanded facts cleanly under the Account column text while keeping Manual resets flush right.
-@include wide-table {
-  .pool {
-    .accountHead,
-    .account > summary {
-      padding-inline: 0;
-    }
-    .accountFacts {
-      padding-inline: calc(20px + var(--col-gap)) 0;
-    }
-  }
-}
-
-// Cross-card column alignment: when a 2-limit provider (Codex) sits alongside a 3-limit provider
-// (Claude) from 1280px up, match Account, Plan, 5-hour remaining, and Weekly remaining start to
-// identical vertical rails while letting Codex's final column reach the row's right edge.
-// Below 1280px, fall back to Codex's own 2-column tracks so narrow table bars stay >= 40px.
-@media (min-width: 901px) and (max-width: 1279px) {
-  .pool .accountGrid[data-align-sibling] {
-    --aligned-plain: var(--limit-plain);
-    --aligned-slotted: var(--limit-slotted);
-  }
-}
-@media (min-width: 1280px) {
-  .pool .accountGrid[data-align-sibling] {
-    --aligned-fixed: calc(20px + var(--plan-track) + (var(--align-cols) + 2) * var(--col-gap));
-    --aligned-need: calc(var(--align-cols) * 59px + var(--align-slotted, 0) * 54px);
-    --aligned-bar: calc(
-      (100% - var(--aligned-fixed) - var(--name-track) - var(--aligned-need)) / var(--align-cols)
-    );
-    --aligned-plain: calc(var(--aligned-bar) + 59px);
-    --aligned-slotted: calc(var(--aligned-bar) + 59px + 54px);
-  }
-}
-
 // Loading status sits directly beside the page title on desktop (never stranded across 1920px).
 @media (min-width: 641px) {
   .pageHeader:has(.loadingHeaderStatus) {
     justify-content: flex-start;
     gap: 10px 18px;
-  }
-}
-
-// Hero column width: compact in rate views so Now sits closely after "3.7 points/h" with no void;
-// roomy in remaining views so large totals (e.g. 1,821.6) share the same Now/Forecast rail.
-@media (min-width: 1280px) {
-  .pool[data-chart-mode='drain'] .poolHeader .headline,
-  .pool[data-chart-mode='burn'] .poolHeader .headline {
-    min-width: 196px;
-  }
-}
-@media (min-width: 1440px) {
-  .pool[data-chart-mode='remaining'] .poolHeader .headline {
-    min-width: 304px;
-  }
-}
-
-// Clear visual boundary between the Now and Forecast fact groups when they sit side-by-side.
-@media (min-width: 1001px) {
-  .statsBlock[data-split] {
-    column-gap: 24px;
-    > .statsGroup:last-child {
-      border-left: 1px solid var(--hairline);
-      padding-left: 24px;
-    }
-  }
-}
-@media (min-width: 1440px) {
-  .statsBlock[data-split] {
-    column-gap: 28px;
-    > .statsGroup:last-child {
-      padding-left: 28px;
-    }
   }
 }
 
@@ -4067,9 +2141,6 @@ $table-tiers: (
 }
 .providerBar button[aria-pressed='true'] {
   border-color: transparent;
-}
-.page .showAll {
-  margin-left: 0;
 }
 
 // 901–1040px: keep pool tabs + date nav on one row and Claude actions on the title row like Codex.
@@ -4083,15 +2154,6 @@ $table-tiers: (
   }
   .dateNavigation {
     gap: 3px;
-  }
-  .poolHeader {
-    gap: 10px 10px;
-  }
-  .poolIdentity .reorder {
-    gap: 6px;
-    button {
-      padding-inline: 10px;
-    }
   }
 }
 
@@ -4115,20 +2177,6 @@ $table-tiers: (
   .accountFacts {
     padding: 8px 0 12px;
   }
-  .account[open] + .account {
-    margin-top: 8px;
-    border-top-color: var(--border-color);
-  }
-}
-
-/* G3 */
-// Phone missing active-window reason ("No 5-hour limit") keeps the muted tone of wide tables
-// while preserving the active-window weight invariant.
-@include block-rows {
-  .account[data-phone-blocks] > summary > .limits > li[data-missing='true'][data-counted='true'] > em {
-    font-size: 13px;
-    color: var(--text-tertiary);
-  }
 }
 
 // Scheduled reset markers: crisp 2px tick matching the legend key, subtle dashed guide down the
@@ -4147,61 +2195,6 @@ $table-tiers: (
     stroke: var(--pool-accent);
     stroke-width: 1;
     opacity: 0.55;
-  }
-}
-
-// Keep Now and Forecast on one consistent vertical rail across Remaining, Drain rate, Burn rate,
-// and Ultra (1,821.6) without wrapping below the headline at 1440px.
-@media (min-width: 1280px) {
-  .poolHeader {
-    column-gap: 28px;
-  }
-  .pool[data-chart-mode='remaining'] .poolHeader .headline,
-  .pool[data-chart-mode='drain'] .poolHeader .headline,
-  .pool[data-chart-mode='burn'] .poolHeader .headline {
-    min-width: 260px;
-  }
-}
-@media (min-width: 1440px) {
-  .pool[data-chart-mode='remaining'] .poolHeader .headline,
-  .pool[data-chart-mode='drain'] .poolHeader .headline,
-  .pool[data-chart-mode='burn'] .poolHeader .headline {
-    min-width: 272px;
-  }
-  .statsBlock[data-split] {
-    column-gap: 20px;
-    > .statsGroup:last-child {
-      padding-left: 20px;
-    }
-  }
-}
-
-// 901–1040px: keep Claude and Codex card header actions on the title row at the same breakpoint.
-@media (min-width: 901px) and (max-width: 1040px) {
-  .poolIdentity {
-    gap: 8px 10px;
-  }
-  .poolTitle {
-    gap: 6px;
-  }
-  .poolMeta {
-    gap: 6px;
-  }
-  .poolIdentity .reorder button {
-    padding-inline: 8px;
-    gap: 5px;
-  }
-}
-
-// Wide Stale subline: keep confined to the Account column (never bleeding into Plan) and paint
-// only "Stale" + icon amber while the timestamp stays secondary neutral, matching phones.
-.staleSince {
-  color: var(--text-secondary);
-}
-@include wide-table {
-  .pool .account > summary > .accountStatus {
-    grid-column: 2;
-    font-size: var(--caption-size);
   }
 }
 
@@ -4238,29 +2231,10 @@ $table-tiers: (
   color: var(--text-primary);
 }
 
-/* G4 */
-// Phone expanded rows: avoid a rounded third nested box around Manual resets, and keep each limit's
-// "Resets …" caption visually attached to the bar above it rather than the next limit below.
-@include block-rows {
-  .account[open] {
-    border-radius: 0;
-  }
-  .account[open] > summary > .limits > li > small {
-    margin-bottom: 6px;
-  }
-}
-
 // Phone reset confirmation dialog: clearer separation between the four stacked label/value pairs.
 @media (max-width: 640px) {
   .resetFacts {
     gap: 14px;
-  }
-  // Keep 5-digit phone hero numbers (e.g. 15,648) inline with their caption just like 4-digit ones.
-  .headline {
-    gap: 8px;
-    strong {
-      font-size: 36px;
-    }
   }
 }
 
@@ -4301,105 +2275,11 @@ $table-tiers: (
   }
 }
 
-// Desktop amber withheld/stale banners: keep the single recovery action inline on the right.
-@media (min-width: 641px) {
-  .pool > .stateNote {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 12px 16px;
-    .noteAction {
-      margin: 0;
-      flex-shrink: 0;
-    }
-  }
-}
-
 // Quiet non-button status styling for "Current" between the circular date-step pills.
 .dateNavigation > span.todayState {
   color: var(--text-tertiary);
   font-size: 12px;
   padding-inline: 8px;
-}
-
-// Desktop loading skeletons: mirror the loaded card headers (select/toggle on Combined, count/chip
-// and action pills on Claude/Codex) and Now | Forecast divider in provider KPI facts.
-@media (min-width: 641px) {
-  .page {
-    .loadingHead {
-      justify-content: space-between;
-      .loadingToggle {
-        display: block;
-        width: 126px;
-        height: 36px;
-        order: 3;
-      }
-    }
-    .loadingIdentity {
-      display: flex;
-      align-items: center;
-      gap: 10px;
-      .loadingCount {
-        display: block;
-        width: 68px;
-        height: 18px;
-      }
-      .loadingChip {
-        display: block;
-        width: 112px;
-        height: 22px;
-      }
-      .loadingPills {
-        display: inline-flex;
-        gap: 8px;
-        margin-left: auto;
-      }
-      .loadingPill {
-        width: 118px;
-        height: 36px;
-      }
-    }
-    .loadingStats {
-      > .loadingFact:nth-child(3) {
-        padding-left: 20px;
-        border-left: 1px solid var(--hairline);
-      }
-    }
-  }
-}
-
-/* G6 */
-// Rate views: restore uniform label-above-value stack across Combined, Claude, and Codex at every
-// viewport (no baseline stair-step beside points/h and no phone wrapping mismatch) and keep rate
-// definition cleanly separated above charts.
-.headline[data-rate='true'] {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-.combined > .rateDefinition {
-  margin: 4px 0 10px;
-  color: var(--text-secondary);
-  font-size: 13px;
-  line-height: 1.45;
-}
-
-// Wide Codex sibling-aligned table (1280px+ where the 3rd-column rail sits empty to the right):
-// keep "Resets Oct 28, 12:00 PM UTC" on a single line without widening the bar track.
-@media (min-width: 1280px) {
-  @include wide-table {
-    .pool .accountGrid[data-align-sibling] .account > summary > .limits li[data-last-col] small {
-      white-space: nowrap;
-    }
-  }
-}
-@include wide-table {
-  // Wide Stale subline: sits on grid-row 2 below Account+Plan, so spanning cols 2–3 keeps
-  // "Stale · Last reading Oct 27, 11:00 AM UTC" on one clean line without colliding with Plan.
-  .pool .account > summary > .accountStatus {
-    grid-column: 2 / 4;
-    white-space: nowrap;
-  }
 }
 
 // Wide reset confirmation dialog: clean 2x2 fact grid instead of a 3+1 orphan row.
@@ -4462,200 +2342,11 @@ $table-tiers: (
 // Desktop Accounts heading: anchor summary facts inline beside "Accounts" (separated by a hairline)
 // with "Expand all" flush right, eliminating the floating band between heading and table/toolbar.
 @media (min-width: 901px) {
-  .accounts > h3 {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-    gap: 8px 16px;
-    padding: 10px 0 8px;
-    > .accountsHeading {
-      > span:first-child {
-        grid-column: 1;
-        grid-row: 1;
-      }
-      > .accountSummary {
-        grid-column: 2;
-        grid-row: 1;
-        margin-top: 0;
-        padding-left: 16px;
-        border-left: 1px solid var(--hairline);
-        gap: 6px 20px;
-      }
-    }
-    > .expandAccounts {
-      grid-column: 3;
-      grid-row: 1;
-    }
-  }
   // Long roster toolbar: keep Search, Sort, and filter chip grouped cleanly on the left rail
   // with consistent spacing so wrapped filter chips never float orphaned at 1000px.
   .rosterSearch {
     flex: 1 1 260px;
     max-width: 420px;
-  }
-}
-
-/* G8 */
-// Unified label-above-value hero across Remaining, 5-hour, Drain rate, Burn rate, Withheld, and Not summed.
-.headline {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-}
-.loadingNumber {
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-}
-@media (min-width: 1280px) {
-  .pool[data-chart-mode='remaining'] .poolHeader .headline,
-  .pool[data-chart-mode='drain'] .poolHeader .headline,
-  .pool[data-chart-mode='burn'] .poolHeader .headline {
-    min-width: 248px;
-  }
-}
-@media (min-width: 1440px) {
-  .pool[data-chart-mode='remaining'] .poolHeader .headline,
-  .pool[data-chart-mode='drain'] .poolHeader .headline,
-  .pool[data-chart-mode='burn'] .poolHeader .headline {
-    min-width: 264px;
-  }
-}
-
-// Wide limit cells read like the phone rows (G10): [Low] [value] [bar], three tracks. The Low mark (or
-// its hidden ghost in the column's other rows) has its own track, so values end at one x, every bar of
-// a column starts 8px after its value, and the value, the "Resets …" caption under it and the indented
-// column header all start at one x (G10b). Unavailable rows span the value slot and run their dashed
-// track to the cell's end; a missing limit's reason starts where the column's bars start.
-@include wide-table {
-  .pool .account > summary > .limits li {
-    grid-template-columns: max-content 3.3em minmax(24px, 1fr);
-    strong {
-      grid-column: 1 / 3;
-      grid-row: 1;
-      display: grid;
-      grid-template-columns: subgrid;
-      align-items: center;
-    }
-    .limitStatus {
-      grid-column: 1;
-      grid-row: 1;
-      margin: 0 6px 0 0;
-    }
-    .limitValue {
-      grid-column: 2;
-      grid-row: 1;
-      justify-self: end;
-      text-align: right;
-    }
-    .limitBar {
-      grid-column: 3;
-      grid-row: 1;
-      margin-inline: 8px 0;
-    }
-    small {
-      grid-column: 2 / -1;
-    }
-    &[data-unavailable='true'] {
-      grid-template-columns: max-content minmax(24px, 1fr);
-      strong {
-        grid-column: 1;
-        display: flex;
-        align-items: center;
-      }
-      .limitStatus {
-        display: contents;
-      }
-      .limitBar {
-        grid-column: 2;
-      }
-      small {
-        grid-column: 1 / -1;
-      }
-    }
-    // A status slot starts 12px into its cell, so a Low mark never reads as the end of the bar or the
-    // reset line before it (G11b); a missing or unavailable cell in that column starts with it.
-    .limitStatus,
-    &[data-missing='true'] .missingSlot > .statusGhost,
-    &[data-unavailable='true'] strong:has(.unavailableWord) {
-      margin-inline-start: 12px;
-    }
-    &[data-missing='true'] {
-      .missingSlot {
-        display: grid;
-        > .statusGhost {
-          grid-column: 1;
-          margin-inline-end: 6px;
-        }
-      }
-      em {
-        grid-column: 3;
-        grid-row: 1;
-        margin-inline-start: 8px;
-      }
-    }
-  }
-  .pool .accountFacts {
-    padding-bottom: 12px;
-  }
-}
-
-// The header of a column with a Low mark starts after the same hidden slot (icon, gap, word, 6px)
-// that its rows reserve before each value (G10).
-@include wide-table {
-  .pool .accountHead > span[data-slotted] {
-    display: flex;
-    align-items: flex-start;
-    gap: 6px;
-    .statusGhost {
-      display: inline-flex;
-      align-items: center;
-      gap: 4px;
-      flex-shrink: 0;
-      visibility: hidden;
-      white-space: nowrap;
-      &::before {
-        content: '';
-        width: 14px;
-      }
-      &::after {
-        content: attr(data-word);
-        font-size: 13px;
-        font-weight: 600;
-      }
-    }
-  }
-  .pool .accountHead .headLabel {
-    min-width: 0;
-    font-weight: inherit;
-  }
-  // A slotted column indents its header by the same extra 12px as its rows (G11b).
-  .pool .accountHead > span[data-slotted] > .statusGhost {
-    margin-inline-start: 12px;
-  }
-}
-
-// Stacked rows write a missing limit's reason in the value position; the wide table's empty slot is off.
-@include block-rows {
-  .pool .account > summary > .limits > li > strong.missingSlot {
-    display: none;
-  }
-}
-
-// Mirror the table's inline-size container onto .accounts so the phone counted-limit note inside
-// <h3> hides in lockstep with .accountHead whenever the table is in wide mode.
-.accounts {
-  container: accounts-c / inline-size;
-  &[data-slots='0'],
-  &[data-slots='1'] {
-    container-name: accounts-a;
-  }
-  &[data-slots='2'] {
-    container-name: accounts-b;
-  }
-}
-@include wide-table {
-  .accountsTitleStack .phoneCountsNote {
-    display: none;
   }
 }
 
@@ -4676,19 +2367,6 @@ $table-tiers: (
   color: var(--text-secondary);
 }
 
-// Attach the phone counted-limit note directly inside the Accounts heading stack.
-.accountsTitleStack {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  .phoneCountsNote {
-    padding: 0;
-    font-weight: 400;
-    font-size: 13px;
-    color: var(--text-secondary);
-  }
-}
-
 // Collapse the inspection readout row when the default timestamp is already shown in Data collection.
 .inspectionRow[data-redundant] {
   min-height: 0;
@@ -4702,321 +2380,46 @@ $table-tiers: (
   border-top: 1px solid var(--hairline-soft);
 }
 
-/* G12 */
-// The provider header (Neon's option 3, the user's pick): two cards. The first holds the remaining
-// number, with Now docked as its footer strip ("Now · Burn rate (3h)" left, the value right); the
-// second is Forecast, each fact a small cell. Side by side from a 960px header, stacked below; on
-// phones the forecast cells read label-left, value-right.
-.pool .poolHeader > .statsBlock {
-  display: grid;
-  flex: 1 0 100%;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  margin: 0;
-  padding: 0;
-  border: 0;
-  background: none;
-}
-.pool .poolHeader .leadCard,
-.pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  overflow: hidden;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: var(--card-bg);
-}
-.pool .poolHeader .leadCard > .headline {
-  flex: 1 1 auto;
-  // Top-aligned, so a withheld number ("Withheld", no Now strip) sits on the ready number's baseline.
-  justify-content: flex-start;
-  min-width: 0;
-  max-width: none;
-  margin: 0;
-  padding: 15px 17px;
-}
-// Now, docked under the number: one row at every width, "Now ·", the label, the value at the right.
-// A long label ("Weekly remaining" in rate views) wraps in its own column, so "Now ·" never strands on
-// a line, and "of 8,000 points" moves under the number as one piece when the strip is narrow (G12b).
-.pool .poolHeader .leadCard > .statsGroup[data-group='now'] {
-  display: grid;
-  grid-template-columns: max-content minmax(min-content, 1fr) minmax(min-content, max-content);
-  align-items: baseline;
-  column-gap: 4px;
-  margin: 0;
-  padding: 11px 17px;
-  border: 0;
-  border-top: 1px solid var(--card-hairline);
-  background: var(--card-strip);
-  .statsHeading {
-    margin: 0 !important;
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    font-weight: 400;
-    &::after {
-      content: ' ·';
-    }
-  }
-  .stats,
-  .stats > div {
-    display: contents;
-  }
-  .stats dt {
-    margin: 0;
-    padding-right: 8px;
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    white-space: normal;
-  }
-  .stats dd {
-    margin: 0;
-    font-size: 15px;
-    font-weight: 600;
-    text-align: right;
-    white-space: normal;
-  }
-  .stats dd small {
-    color: var(--text-secondary);
-    font-size: 12.5px;
-    font-weight: 400;
-    white-space: nowrap;
-  }
-}
-// Forecast: the title, then one cell per fact.
-.pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-  padding: 15px 17px;
-  gap: 10px;
-  .statsHeading {
-    margin: 0 !important;
-    color: var(--text-primary);
-    font-size: 12.5px;
-    font-weight: 600;
-  }
-  .stats {
-    display: grid;
-    flex: 1 1 auto;
-    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-    align-items: stretch;
-    gap: 10px;
-    > div {
-      display: block;
-      min-width: 0;
-      padding: 11px 13px;
-      border: 1px solid var(--card-hairline);
-      border-radius: 9px;
-      background: var(--card-cell);
-    }
-    dt {
-      margin: 0 0 4px;
-      color: var(--text-secondary);
-      font-size: 12px;
-      white-space: nowrap;
-    }
-    dd {
-      margin: 0;
-      font-size: 14.5px;
-      font-weight: 500;
-      text-align: left;
-      white-space: nowrap;
-    }
-    small {
-      display: block;
-      grid-column: auto;
-      margin-top: 3px;
-      color: var(--text-secondary);
-      font-size: 12px;
-      text-align: left;
-    }
-  }
-}
-// From a 900px header (a 1280px screen) the two cards share a row and Forecast's three cells one row (P1.2).
-@container poolHeader (min-width: 900px) {
-  .pool .poolHeader > .statsBlock {
-    grid-template-columns: minmax(260px, 0.75fr) minmax(480px, 1.6fr);
-  }
-}
-// Phones: forecast cells read label-left, value-right, one per line.
-@container poolHeader (max-width: 600px) {
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    padding: 13px;
-    .stats {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 6px;
-      > div {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 2px 12px;
-        padding: 9px 11px;
-      }
-      dt {
-        margin: 0;
-      }
-      dd {
-        margin-left: auto;
-        font-size: 13.5px;
-        text-align: right;
-      }
-      small {
-        flex-basis: 100%;
-        margin-top: 1px;
-        text-align: right;
-      }
-    }
-  }
-  .pool .poolHeader .leadCard > .headline {
-    padding: 13px;
-  }
-  .pool .poolHeader .leadCard > .statsGroup[data-group='now'] {
-    padding: 10px 13px;
-  }
-}
-
 /* G12b */
 // Alignment pass on the option 3 cards (Sol's measurements).
 // Cards end at their own content, sharing their top edge, so a long Manual resets card leaves no
 // blank run under Usage and Billing.
-.pool .factsLayout {
+.accountFacts .factsLayout {
   align-items: start;
 }
 // Every title strip is exactly one height, Use reset included.
-.pool .factsLayout > section > header,
-.pool .factsLayout > section[data-tone='accent'] > header {
+.accountFacts .factsLayout > section > header,
+.accountFacts .factsLayout > section[data-tone='accent'] > header {
   box-sizing: border-box;
   height: 52px;
   min-height: 0;
   flex-wrap: nowrap;
 }
-.pool .factsLayout > section > header > button {
+.accountFacts .factsLayout > section > header > button {
   height: 32px;
   min-height: 0;
 }
 @media (pointer: coarse), (max-width: 640px) {
-  .pool .factsLayout > section > header,
-  .pool .factsLayout > section[data-tone='accent'] > header {
+  .accountFacts .factsLayout > section > header,
+  .accountFacts .factsLayout > section[data-tone='accent'] > header {
     height: 60px;
   }
-  .pool .factsLayout > section > header > button {
+  .accountFacts .factsLayout > section > header > button {
     height: 44px;
   }
 }
-// Manual resets: the status or reason sits directly under the strip that holds Use reset (K7); the
-// equal strips keep every card's first line at one height.
-// The header's two cards share one height.
-.pool .poolHeader > .statsBlock {
-  align-items: stretch;
-}
-// The mockup's type: the remaining number at 38px (32px on phones).
-.pool .poolHeader .leadCard > .headline strong {
-  font-size: 38px;
-  line-height: 1.08;
-  letter-spacing: -0.04em;
-}
-@container poolHeader (max-width: 600px) {
-  .pool .poolHeader .leadCard > .headline strong {
-    font-size: 32px;
-  }
-  // Label | value on one line, an 8px gap, the value at the right edge; a caption under the value.
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] .stats > div {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 8px;
-    dd {
-      margin: 0;
-    }
-    small {
-      grid-column: 2;
-    }
-  }
-}
 // An expiry keeps its badge and date together; only the time left may wrap, under the date.
-.pool .factsLayout .resetExpiries li {
+.accountFacts .factsLayout .resetExpiries li {
   flex-wrap: nowrap;
   > .resetKind {
     flex: none;
-  }
-}
-// The skeleton draws the loaded header's two cards, so nothing reflows when data arrives (G12).
-.page .loading > .loadingStats {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 12px;
-  border: 0;
-}
-.loadingCard {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 12px 24px;
-  min-width: 0;
-  padding: 15px 17px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: #121212;
-}
-@media (min-width: 1100px) {
-  .page .loading > .loadingStats {
-    grid-template-columns: minmax(300px, 0.9fr) minmax(480px, 1.5fr);
-  }
-}
-// A forecast with one fact (withheld or collecting) shows it plainly in the Forecast card, not as a box
-// inside a box.
-.pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] .stats > div:only-child {
-  padding: 0;
-  border: 0;
-  background: none;
-}
-// 620–899px headers (952–1230px screens): the number card and Forecast share one row, so Now sits next
-// to its figure; Forecast reads label-left, value-right rows in its narrower card.
-@container poolHeader (min-width: 620px) and (max-width: 899px) {
-  .pool .poolHeader > .statsBlock {
-    grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.2fr);
-  }
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] .stats {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    > div {
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) auto;
-      align-items: baseline;
-      gap: 2px 8px;
-      padding: 7px 11px;
-    }
-    dt {
-      margin: 0;
-    }
-    dd {
-      text-align: right;
-      font-size: 13.5px;
-    }
-    small {
-      grid-column: 2;
-      text-align: right;
-    }
-  }
-}
-// Phones: forecast cells keep every label on one line (the card and cell insets give it the room).
-@container poolHeader (max-width: 600px) {
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    padding: 12px;
-    .stats > div {
-      padding: 9px 10px;
-      gap: 2px 8px;
-    }
-    .stats dt {
-      white-space: nowrap;
-    }
   }
 }
 
 // Phones: in an opened row a long label wraps beside its value, so the value stays on the label's
 // first line at the right edge.
 @media (max-width: 640px) {
-  .pool .factsLayout > section > dl > div:not(:has(.resetExpiries)) {
+  .accountFacts .factsLayout > section > dl > div:not(:has(.resetExpiries)) {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
     > dd {
@@ -5030,7 +2433,7 @@ $table-tiers: (
 }
 // Expiries: the kind badge is one fixed column, so dates start at one x; a slightly smaller badge
 // leaves the date and the time left on one line at 1440px.
-.pool .factsLayout .resetExpiries[data-kinds] {
+.accountFacts .factsLayout .resetExpiries[data-kinds] {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);
   column-gap: 8px;
@@ -5046,247 +2449,6 @@ $table-tiers: (
   }
   [class*='resetExpiryWhen'] {
     column-gap: 6px;
-  }
-}
-// Phones: a compact Forecast card (tighter cells and gaps), so the chart and the roster follow sooner.
-@container poolHeader (max-width: 600px) {
-  .pool .poolHeader > .statsBlock {
-    gap: 8px;
-  }
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    gap: 8px;
-    padding: 10px 12px 12px;
-    .stats {
-      gap: 4px;
-      > div {
-        padding: 7px 10px;
-      }
-    }
-  }
-}
-// Phones: the forecast cells give the label the room to sit beside its date at 390px; below that the label
-// may take two lines, never running under its value.
-@container poolHeader (max-width: 600px) {
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    padding-inline: 11px;
-    .stats > div {
-      padding-inline: 7px;
-    }
-  }
-}
-@container poolHeader (max-width: 340px) {
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] .stats dt {
-    white-space: normal;
-  }
-}
-// From a 1000px header (a 1440px screen) the number card takes a little more, so the Now strip's
-// "Now · Weekly remaining 248.4 of 300 points" holds one line in rate views (G12b).
-@container poolHeader (min-width: 1000px) {
-  .pool .poolHeader > .statsBlock {
-    grid-template-columns: minmax(280px, 0.85fr) minmax(480px, 1.6fr);
-  }
-}
-
-// 620–899px headers: the number card stretches to Forecast's three rows, so its number centres in the
-// space above the Now strip instead of leaving a gap under it.
-@container poolHeader (min-width: 620px) and (max-width: 899px) {
-  .pool .poolHeader .leadCard > .headline {
-    justify-content: center;
-  }
-}
-
-// 620–739px headers (952–1070px screens): the number card keeps the width its number and Now strip need,
-// and Forecast's rows take the rest, so neither card leaves a half-empty row (G12c).
-@container poolHeader (min-width: 620px) and (max-width: 739px) {
-  .pool .poolHeader > .statsBlock {
-    grid-template-columns: 272px minmax(0, 1fr);
-  }
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    padding: 13px;
-    .stats > div {
-      padding: 7px 10px;
-    }
-  }
-}
-
-// Rate views from a 740px header (1100px screens and up): the number card takes the 340px its
-// "Now · Weekly remaining 248.4 of 300 points" strip needs to hold one line (G12c).
-@container poolHeader (min-width: 740px) and (max-width: 899px) {
-  .pool .poolHeader > .statsBlock:has(.headline[data-rate='true']) {
-    grid-template-columns: minmax(340px, 0.8fr) minmax(0, 1.2fr);
-  }
-}
-@container poolHeader (min-width: 900px) and (max-width: 999px) {
-  .pool .poolHeader > .statsBlock:has(.headline[data-rate='true']) {
-    grid-template-columns: minmax(340px, 0.75fr) minmax(480px, 1.6fr);
-    > .statsGroup[data-group='forecast'] {
-      padding-inline: 13px;
-      .stats > div {
-        padding-inline: 11px;
-      }
-      .stats dd {
-        font-size: 13.5px;
-      }
-    }
-  }
-}
-
-// The Combined skeleton draws its number card like the loaded one, so the provider cards below don't
-// move when data arrives (G12c).
-.loadingHeroCard {
-  align-self: flex-start;
-  justify-self: start;
-  width: max-content;
-  min-width: 280px;
-  max-width: 100%;
-  padding: 15px 17px;
-  border: 1px solid var(--hairline);
-  border-radius: 14px;
-  background: #121212;
-}
-@media (max-width: 640px) {
-  .loadingHeroCard {
-    align-self: stretch;
-    width: auto;
-    min-width: 0;
-    padding: 12px 13px;
-  }
-}
-
-// "of 12,000 points" stays one phrase: when it can't fit beside the number it moves under it whole,
-// never leaving "points" alone on a line (G12c).
-.pool .poolHeader .leadCard > .headline strong:has(> small) {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 2px 5px;
-  > small {
-    white-space: nowrap;
-  }
-}
-
-// The provider skeleton follows the loaded header: the same container breakpoints (the card's content
-// box is as wide as the loaded header), a number card with its Now strip docked under it, and a
-// Forecast card with a title over three rows, or three cells from a 900px header (G12d).
-.page .loading {
-  container: loadingCard / inline-size;
-}
-.page .loading > .loadingStats {
-  grid-template-columns: minmax(0, 1fr);
-  align-items: stretch;
-  gap: 12px;
-  > .loadingCard {
-    flex-direction: column;
-    flex-wrap: nowrap;
-    align-items: stretch;
-    gap: 0;
-    padding: 0;
-    overflow: hidden;
-  }
-  > .loadingCard:first-child {
-    > .loadingNumber {
-      flex: 1 0 auto;
-      flex-direction: column;
-      align-items: flex-start;
-      justify-content: center;
-      gap: 8px;
-      padding: 15px 17px;
-    }
-    > .loadingFact {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      padding: 13px 17px;
-      border-top: 1px solid rgba(255, 255, 255, 0.055);
-      background: #0c0c0c;
-    }
-  }
-  > .loadingCard:last-child {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-    padding: 15px 17px;
-    > .loadingCardTitle {
-      margin-bottom: 4px;
-    }
-    > .loadingFact {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      min-height: 38px;
-      padding: 0 11px;
-      border: 1px solid rgba(255, 255, 255, 0.055);
-      border-radius: 9px;
-      background: #0a0a0a;
-    }
-  }
-}
-@container loadingCard (min-width: 620px) and (max-width: 739px) {
-  .page .loading > .loadingStats {
-    grid-template-columns: 272px minmax(0, 1fr);
-  }
-}
-@container loadingCard (min-width: 740px) and (max-width: 899px) {
-  .page .loading > .loadingStats {
-    grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.2fr);
-  }
-}
-@container loadingCard (min-width: 620px) and (max-width: 899px) {
-  .page .loading > .loadingStats > .loadingCard:last-child > .loadingFact {
-    min-height: 44px;
-  }
-}
-@container loadingCard (min-width: 900px) {
-  .page .loading > .loadingStats {
-    grid-template-columns: minmax(260px, 0.75fr) minmax(480px, 1.6fr);
-  }
-}
-// Forecast reads as three cells where the loaded card does: between its phone rows (600px and under)
-// and its side-by-side rows (620–899px), and from 900px. Ranges match fractional widths too.
-@container loadingCard ((width > 600px) and (width < 620px)) or (width >= 900px) {
-  .page .loading > .loadingStats > .loadingCard:last-child {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    > .loadingCardTitle {
-      grid-column: 1 / -1;
-    }
-    > .loadingFact {
-      display: grid;
-      align-content: start;
-      gap: 8px;
-      min-height: 89px;
-      padding: 12px 13px;
-    }
-  }
-}
-@container loadingCard (min-width: 1000px) {
-  .page .loading > .loadingStats {
-    grid-template-columns: minmax(280px, 0.85fr) minmax(480px, 1.6fr);
-  }
-}
-// Rate views give the number card the 340px its Now strip needs, as the loaded header does.
-@container loadingCard (min-width: 740px) and (max-width: 899px) {
-  .page .loading > .loadingStats[data-rate] {
-    grid-template-columns: minmax(340px, 0.8fr) minmax(0, 1.2fr);
-  }
-}
-@container loadingCard (min-width: 900px) and (max-width: 999px) {
-  .page .loading > .loadingStats[data-rate] {
-    grid-template-columns: minmax(340px, 0.75fr) minmax(480px, 1.6fr);
-  }
-}
-
-/* g13 */
-// The move pair is one flex item on phones: a middle card's three pills don't fit one row, so the graph
-// toggle keeps the first row and both moves take the next together, never one move alone. Wide screens
-// lay the buttons out as before.
-.moveGroup {
-  display: contents;
-}
-@media (max-width: 640px) {
-  .reorder .moveGroup {
-    display: flex;
-    gap: 8px;
   }
 }
 
@@ -5474,11 +2636,6 @@ $table-tiers: (
   border-radius: 2px;
   background: color-mix(in srgb, var(--text-primary) 16%, transparent);
   border: 1px solid color-mix(in srgb, var(--text-primary) 28%, transparent);
-}
-.legend i.providerKey {
-  width: 14px;
-  height: 0;
-  border-top: 2px solid var(--pool-accent);
 }
 .zeroAxis {
   line {
@@ -5701,6 +2858,11 @@ $table-tiers: (
   text-overflow: ellipsis;
   color: var(--text-tertiary);
 }
+@container combinedBody (min-width: 900px) {
+  .providerBarsGrid {
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  }
+}
 @media (max-width: 640px) {
   .providerBarsMeta {
     flex: 1 0 100%;
@@ -5730,44 +2892,13 @@ $table-tiers: (
 
 // Combined: the total and its provider cards sit side by side on the same two columns as the provider
 // headers below ([number][Forecast]), so every card on the page keeps the same vertical line.
-.combinedBody,
-.page .loading:has(> .combinedLead) {
+.combinedBody {
   container: combinedBody / inline-size;
 }
 .combinedLead {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
-  > .headline {
-    box-sizing: border-box;
-    justify-content: center;
-    min-width: 0;
-    padding: 13px 17px;
-    border: 1px solid var(--hairline);
-    border-radius: 14px;
-    background: var(--card-bg);
-    strong {
-      font-size: 38px;
-      line-height: 1.08;
-      letter-spacing: -0.04em;
-    }
-    // "of 13,100 points" moves under the number whole, as in the provider cards.
-    strong:has(> small) {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      gap: 2px 5px;
-      > small {
-        white-space: nowrap;
-      }
-    }
-    .rateDefinition {
-      margin: 6px 0 0;
-      color: var(--text-secondary);
-      font-size: 13px;
-      line-height: 1.45;
-    }
-  }
   > .providerBarsSection {
     display: flex;
     flex-direction: column;
@@ -5783,41 +2914,8 @@ $table-tiers: (
       justify-content: center;
     }
   }
-  > .loadingHeroCard {
-    align-self: stretch;
-    justify-self: stretch;
-    width: auto;
-    min-width: 0;
-  }
-}
-.loadingLeadBars {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
-  min-height: 68px;
-}
-@container combinedBody (min-width: 620px) {
-  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
-    grid-template-columns: minmax(250px, 0.8fr) minmax(0, 1.2fr);
-  }
-  .combinedLead > .loadingLeadBars {
-    padding-top: 30px;
-  }
-  // The total alone (minimized, or one provider's view) hugs its figure.
-  .combinedLead:not(:has(> .providerBarsSection, > .loadingLeadBars)) > .headline {
-    justify-self: start;
-    min-width: 280px;
-  }
-}
-@container combinedBody (min-width: 620px) and (max-width: 739px) {
-  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
-    grid-template-columns: 272px minmax(0, 1fr);
-  }
 }
 @container combinedBody (min-width: 900px) {
-  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
-    grid-template-columns: minmax(260px, 0.75fr) minmax(480px, 1.6fr);
-  }
   // The reading's strip loses its box, so the plot starts sooner; it keeps one height while inspecting.
   .combinedBody > .chart {
     margin-top: 8px;
@@ -5847,12 +2945,6 @@ $table-tiers: (
       grid-column: 1 / -1;
     }
   }
-  .combinedLead:has(> .providerBarsSection, > .loadingLeadBars) {
-    grid-template-columns: minmax(280px, 0.85fr) minmax(480px, 1.6fr);
-  }
-}
-.combined > .forecast {
-  margin-top: 8px;
 }
 @media (max-width: 640px) {
   // An odd last provider takes the whole row, so no half row stays empty.
@@ -5864,12 +2956,6 @@ $table-tiers: (
   }
   .combinedLead {
     gap: 10px;
-    > .headline {
-      padding: 12px 13px;
-      strong {
-        font-size: 32px;
-      }
-    }
   }
 }
 
@@ -5893,72 +2979,6 @@ $table-tiers: (
         min-height: 0;
         text-align: right;
       }
-    }
-  }
-}
-
-// Forecast cells: a reset's gain sits at the end of its label's line, so every cell is two lines and the
-// header is shorter. A gain too long for the line drops under the label.
-@container poolHeader (min-width: 1000px) {
-  .pool .poolHeader > .statsBlock > .statsGroup[data-group='forecast'] {
-    padding: 12px 14px 14px;
-    gap: 8px;
-    .stats > div:not(:only-child) {
-      display: flex;
-      flex-wrap: wrap;
-      align-content: center;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 2px 8px;
-      padding: 9px 13px;
-      dt {
-        margin: 0;
-      }
-      small {
-        margin: 0;
-      }
-      dd {
-        order: 1;
-        flex: 1 0 100%;
-      }
-    }
-  }
-  .pool .poolHeader .leadCard > .headline {
-    padding-block: 12px;
-  }
-  .pool .poolHeader .leadCard > .statsGroup[data-group='now'] {
-    padding-block: 9px;
-  }
-}
-@container loadingCard (min-width: 1000px) {
-  .page .loading > .loadingStats > .loadingCard:last-child {
-    padding: 12px 14px 14px;
-    gap: 8px 10px;
-    > .loadingCardTitle {
-      margin-bottom: 0;
-    }
-    > .loadingFact {
-      min-height: 62px;
-      padding: 10px 13px;
-    }
-  }
-}
-
-// Account: a masked address ("wro•••gs@gm•••.com") holds one line beside four limit columns.
-@media (min-width: 1280px) {
-  .pool {
-    --name-floor: 168px;
-  }
-}
-// From 1440px "100.0%" fits its value slot instead of touching the bar before it, and "counts toward
-// total" holds one line over a four-limit table's first bar.
-@include wide-table {
-  @media (min-width: 1440px) {
-    .pool .account > summary > .limits li:not([data-unavailable='true']) {
-      grid-template-columns: max-content 3.75em minmax(24px, 1fr);
-    }
-    .pool .accountHead span[data-counted='true'] small {
-      white-space: nowrap;
     }
   }
 }
