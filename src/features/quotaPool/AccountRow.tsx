@@ -5,6 +5,7 @@ import { DAY_MS } from '@/utils/time/durations';
 import { Cell, LimitValue, QuotaBar, QuotaMeter } from './LimitValue';
 import { accountPoints, otherLimits } from './model/accountView';
 import type { QuotaLayout } from './model/viewState';
+import { ResetPoints } from './ResetPoints';
 import { isSpent } from './resetAccounts';
 import { Runway } from './Timeline';
 import { useQuotaFormat } from './useQuotaFormat';
@@ -173,6 +174,9 @@ export function AccountRow({
   ) : (
     <span className={v.quiet}>{t('quota_pool.reset_none')}</span>
   );
+  const resetPoints = (bare: boolean) => (
+    <ResetPoints bare={bare} before={account.resetFromPoints} after={account.plan.capacityPoints} />
+  );
   const identity = (
     <>
       <IconChevronDown className={v.disclosure} size={16} aria-hidden="true" />
@@ -209,6 +213,10 @@ export function AccountRow({
             </Cell>
             <Cell name="reset" label={t('quota_pool.next_reset')}>
               {moment(account.resetAtMs)}
+              <small className={v.stepUnder}>{resetPoints(false)}</small>
+            </Cell>
+            <Cell name="after" label={t('quota_pool.reset_points')}>
+              {resetPoints(true)}
             </Cell>
             <Cell name="limits" label={t('quota_pool.other_limits')}>
               {limitList}

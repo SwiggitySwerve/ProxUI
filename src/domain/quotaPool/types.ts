@@ -49,6 +49,11 @@ export interface PoolAccount {
   resetAtMs: number | null;
   burnPointsPerHour: number | null;
   emptyAtMs: number | null;
+  /**
+   * Points the account's own rate leaves it at its next reset, which refills it to
+   * `plan.capacityPoints`. Null without a rate or a reset ahead; absent on older servers.
+   */
+  resetFromPoints?: number | null;
   /** Subscription weight; capacityPoints is 100 per base plan (Claude Pro / ChatGPT Plus). */
   plan: { label: string | null; capacityPoints: number; known: boolean };
   /** Latest reading of every limit the provider reports (5-hour, weekly, per-model weekly…). */
@@ -147,10 +152,18 @@ export type PoolLayer = PoolTrace &
      */
     historyOnly?: true;
   };
+export type CombinedPoolTrace = PoolTrace & {
+  /**
+   * When the whole balance is spent at the whole burn rate (under the chosen scenario) if nothing
+   * resets. `poolEmptyAtMs` counts resets, with each provider spending only its own quota. Null
+   * without a rate; absent on older servers.
+   */
+  rateEmptyAtMs?: number | null;
+};
 export interface CombinedPoolResult {
   /** Provider contributions on the same history/event timeline; contains no account metadata. */
   layers?: PoolLayer[];
-  series: PoolTrace | null;
+  series: CombinedPoolTrace | null;
   unavailableReason: 'no-accounts' | 'ambiguous-sources' | null;
 }
 interface DiscoveredProvider {

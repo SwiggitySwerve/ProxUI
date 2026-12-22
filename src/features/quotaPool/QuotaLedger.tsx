@@ -2,10 +2,13 @@ import { useState, type ReactNode } from 'react';
 import { IconChevronDown, IconFilterAll } from '@/components/ui/icons';
 import type { PoolDashboard } from '@/domain/quotaPool/types';
 import type { ChartMode } from './chartGeometry';
+import { RunsOut } from './AccountRow';
 import { CombinedLanesChart } from './CombinedLanesChart';
 import { Cell, QuotaMeter } from './LimitValue';
+import { outlook } from './model/outlook';
 import type { PoolTotalFacts } from './model/poolTotal';
 import { TotalValue } from './PoolTotal';
+import { ResetPoints } from './ResetPoints';
 import { useQuotaFormat } from './useQuotaFormat';
 import styles from './QuotaPoolPage.module.scss';
 import v from './QuotaViews.module.scss';
@@ -28,6 +31,7 @@ export function QuotaLedger({
         <span data-cell="burn">{t('quota_pool.burn_column')}</span>
         <span>{t('quota_pool.runs_out')}</span>
         <span>{t('quota_pool.next_reset')}</span>
+        <span data-cell="after">{t('quota_pool.reset_points')}</span>
         <span>{t('quota_pool.other_limits')}</span>
         <span>{t('quota_pool.resets')}</span>
       </div>
@@ -50,10 +54,21 @@ export function AllPoolsRow({
   savedData: boolean;
   defaultOpen?: boolean;
 }) {
-  const { t, number } = useQuotaFormat();
+  const { t, number, moment, day } = useQuotaFormat();
   const [open, setOpen] = useState(defaultOpen);
   const series = facts.total?.series;
   const remaining = series?.remainingPoints ?? null;
+  const ahead = series && series.projected.length > 0 ? outlook(series, dashboard.nowMs) : null;
+  const next = ahead?.resets[0];
+  const resetPoints = (bare: boolean) =>
+    next && (
+      <ResetPoints
+        bare={bare}
+        before={next.beforePoints}
+        after={next.afterPoints}
+        gain={next.gainPoints}
+      />
+    );
   return (
     <section className={v.pool} aria-labelledby="pool-all" data-layout="overview">
       <div className={`${v.row} ${v.poolRow}`}>
@@ -86,6 +101,23 @@ export function AllPoolsRow({
         </Cell>
         <Cell name="burn" label={t('quota_pool.burn_column')}>
           {number(series?.burnPointsPerHour ?? null)}
+        </Cell>
+        <Cell name="runs" label={t('quota_pool.runs_out')}>
+          {ahead &&
+            (ahead.emptyAtMs !== null ? (
+              <RunsOut atMs={ahead.emptyAtMs} nowMs={dashboard.nowMs} />
+            ) : (
+              <span className={v.quiet}>
+                {t('quota_pool.after_range', { date: day(dashboard.toMs) })}
+              </span>
+            ))}
+        </Cell>
+        <Cell name="reset" label={t('quota_pool.next_reset')}>
+          {next && moment(next.atMs)}
+          <small className={v.stepUnder}>{resetPoints(false)}</small>
+        </Cell>
+        <Cell name="after" label={t('quota_pool.reset_points')}>
+          {resetPoints(true)}
         </Cell>
         <span className={v.poolEnd} />
       </div>

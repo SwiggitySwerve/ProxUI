@@ -156,7 +156,12 @@ describe('combined provider totals', () => {
   });
   test('a provider silent while another reports draws its own lane dotted, not the total', () => {
     // a0 (claude) reads every 5 minutes; a1 (codex) reads, then nothing for 2 hours, then lower.
-    const weekly = (accountId: string, observedAtMs: number, remainingPercent: number, index: number) => ({
+    const weekly = (
+      accountId: string,
+      observedAtMs: number,
+      remainingPercent: number,
+      index: number
+    ) => ({
       accountId,
       window: 'weekly' as const,
       observedAtMs,
@@ -164,7 +169,9 @@ describe('combined provider totals', () => {
       resetAtMs: now + (index + 1) * HOUR_MS,
       periodHours: 168,
     });
-    const steady = Array.from({ length: 25 }, (_, i) => weekly('a0', now - 2 * HOUR_MS + i * 300_000, 60, 0));
+    const steady = Array.from({ length: 25 }, (_, i) =>
+      weekly('a0', now - 2 * HOUR_MS + i * 300_000, 60, 0)
+    );
     const silent = [weekly('a1', now - 2 * HOUR_MS, 80, 1), weekly('a1', now, 50, 1)];
     const all = buildDashboard(accounts, [...steady, ...silent], options, collection).combined!.all;
     const estimatedAt = (recorded: PoolPoint[]) =>
@@ -254,13 +261,46 @@ describe('combined provider totals', () => {
     const fiveHour: QuotaSample[] = [0, 1, 2].flatMap((i) => {
       const at = now - (2 - i) * 300000;
       return [
-        { accountId: 'a0', window: 'five-hour' as const, observedAtMs: at, remainingPercent: 90 - i, resetAtMs: now + HOUR_MS, periodHours: 5 },
-        { accountId: 'a0', window: 'weekly' as const, observedAtMs: at, remainingPercent: 80, resetAtMs: now + 100 * HOUR_MS, periodHours: 168 },
-        { accountId: 'a1', window: 'weekly' as const, observedAtMs: at + 1000, remainingPercent: 50, resetAtMs: now + 100 * HOUR_MS, periodHours: 168 },
-        { accountId: 'a1', window: 'five-hour' as const, observedAtMs: at + 1000, remainingPercent: null, resetAtMs: null, periodHours: null },
+        {
+          accountId: 'a0',
+          window: 'five-hour' as const,
+          observedAtMs: at,
+          remainingPercent: 90 - i,
+          resetAtMs: now + HOUR_MS,
+          periodHours: 5,
+        },
+        {
+          accountId: 'a0',
+          window: 'weekly' as const,
+          observedAtMs: at,
+          remainingPercent: 80,
+          resetAtMs: now + 100 * HOUR_MS,
+          periodHours: 168,
+        },
+        {
+          accountId: 'a1',
+          window: 'weekly' as const,
+          observedAtMs: at + 1000,
+          remainingPercent: 50,
+          resetAtMs: now + 100 * HOUR_MS,
+          periodHours: 168,
+        },
+        {
+          accountId: 'a1',
+          window: 'five-hour' as const,
+          observedAtMs: at + 1000,
+          remainingPercent: null,
+          resetAtMs: null,
+          periodHours: null,
+        },
       ];
     });
-    const data = buildDashboard(accounts, fiveHour, { ...options, window: 'five-hour' }, collection);
+    const data = buildDashboard(
+      accounts,
+      fiveHour,
+      { ...options, window: 'five-hour' },
+      collection
+    );
     const claude = data.combined!.claude.series!;
     const total = data.combined!.all.series!;
     expect(data.pools.find((pool) => pool.provider === 'codex')!.forecastState).toBe('no-limit');
@@ -293,10 +333,38 @@ describe('combined provider totals', () => {
     const claudeUltra = { ...accounts[0], plan: 'default_claude_max_20x' };
     const at = now - 300000;
     const fiveHour: QuotaSample[] = [
-      { accountId: 'a0', window: 'five-hour', observedAtMs: at, remainingPercent: null, resetAtMs: null, periodHours: null },
-      { accountId: 'a0', window: 'weekly', observedAtMs: at, remainingPercent: 80, resetAtMs: now + 100 * HOUR_MS, periodHours: 168 },
-      { accountId: 'a1', window: 'weekly', observedAtMs: at, remainingPercent: 50, resetAtMs: now + 100 * HOUR_MS, periodHours: 168 },
-      { accountId: 'a1', window: 'five-hour', observedAtMs: at, remainingPercent: null, resetAtMs: null, periodHours: null },
+      {
+        accountId: 'a0',
+        window: 'five-hour',
+        observedAtMs: at,
+        remainingPercent: null,
+        resetAtMs: null,
+        periodHours: null,
+      },
+      {
+        accountId: 'a0',
+        window: 'weekly',
+        observedAtMs: at,
+        remainingPercent: 80,
+        resetAtMs: now + 100 * HOUR_MS,
+        periodHours: 168,
+      },
+      {
+        accountId: 'a1',
+        window: 'weekly',
+        observedAtMs: at,
+        remainingPercent: 50,
+        resetAtMs: now + 100 * HOUR_MS,
+        periodHours: 168,
+      },
+      {
+        accountId: 'a1',
+        window: 'five-hour',
+        observedAtMs: at,
+        remainingPercent: null,
+        resetAtMs: null,
+        periodHours: null,
+      },
       geminiReading('five-hour', at),
     ];
     const total = buildDashboard(
@@ -326,6 +394,27 @@ describe('combined provider totals', () => {
     expect(gemini.projected.every((p) => p.remainingPoints === 0)).toBe(true);
     expect(gemini.historyOnly).toBe(true);
     expect(all.layers!.filter((layer) => layer.historyOnly)).toHaveLength(1);
+  });
+
+  test('the total and each account say where the current rate takes them, under the scenario', () => {
+    for (const multiplier of [0, 0.5, 2] as const) {
+      const data = buildDashboard(accounts, samples, { ...options, multiplier }, collection);
+      const total = data.combined!.all.series!;
+      const rate = total.burnPointsPerHour! * multiplier;
+      if (rate === 0) expect(total.rateEmptyAtMs).toBeNull();
+      else expect(total.rateEmptyAtMs).toBeCloseTo(now + (154 / rate) * HOUR_MS, 0);
+      // Claude resets in an hour, Codex in two.
+      data.pools.forEach((pool, index) => {
+        const [account] = pool.accounts;
+        expect(account.resetFromPoints).toBeCloseTo(
+          Math.max(
+            0,
+            account.remainingPercent! - account.burnPointsPerHour! * multiplier * (index + 1)
+          ),
+          6
+        );
+      });
+    }
   });
 
   test('plan weights, scenarios and both windows use the same authoritative total', () => {

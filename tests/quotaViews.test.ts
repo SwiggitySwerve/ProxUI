@@ -6,6 +6,7 @@ import i18n from '../src/i18n';
 import type {
   AccountQuotaWindow,
   AccountResets,
+  CombinedPoolTrace,
   PoolAccount,
   PoolDashboard,
   PoolPoint,
@@ -13,6 +14,7 @@ import type {
   QuotaPool,
 } from '../src/domain/quotaPool/types';
 import { quotaBrief } from '../src/features/quotaPool/model/quotaBrief';
+import { outlook } from '../src/features/quotaPool/model/outlook';
 import { traceAt } from '../src/features/quotaPool/model/timeline';
 import { QUOTA_LAYOUTS, type QuotaLayout } from '../src/features/quotaPool/model/viewState';
 import { formatPoolDuration } from '../src/features/quotaPool/presentation';
@@ -185,6 +187,136 @@ describe('the page headline', () => {
     const markup = text(render('overview', [empty], { window: 'five-hour' }));
     expect(markup).toMatch(/Claude’s 5-hour quota is empty until Dec 21, \d+:00 PM\./);
     expect(markup).toContain('Runs out Empty now');
+  });
+});
+
+describe('the summary of all usage', () => {
+  const soon = NOW + 2 * DAY;
+  const claude = pool('claude', {
+    remainingPoints: 100,
+    poolEmptyAtMs: NOW + DAY,
+    nextResetAtMs: soon,
+    nextResetGainPoints: 180,
+    projected: [point(NOW, 100), point(NOW + DAY, 0), point(soon, 20), point(soon, 200)],
+    resets: [{ atMs: soon, gainPoints: 180 }],
+    accounts: [account('one', { resetFromPoints: 40 })],
+  });
+  const codex = pool('codex', { remainingPoints: 300, capacityPoints: 500 });
+  const series = (over: Partial<CombinedPoolTrace> = {}): CombinedPoolTrace => ({
+    capacityPoints: 700,
+    remainingPoints: 400,
+    burnPointsPerHour: 20,
+    drainPointsPerHour: 20,
+    forecastState: 'ready',
+    recorded: [],
+    projected: [point(NOW, 400), point(soon, 260), point(soon, 440), point(soon + DAY, 0)],
+    resets: [{ atMs: soon, gainPoints: 180 }],
+    poolEmptyAtMs: soon + DAY,
+    rateEmptyAtMs: NOW + 20 * HOUR,
+    ...over,
+  });
+  const show = (over?: Partial<CombinedPoolTrace>, pools = [claude, codex]) =>
+    text(
+      render('overview', pools, {
+        combined: { all: { series: series(over), layers: [], unavailableReason: null } },
+      })
+    );
+
+  test('a reset carries the forecast balance on both sides, or neither when it is not reached', () => {
+    expect(outlook(claude, NOW)).toEqual({
+      emptyAtMs: NOW + DAY,
+      backAtMs: soon,
+      gaps: [{ emptyAtMs: NOW + DAY, backAtMs: soon }],
+      resets: [{ atMs: soon, gainPoints: 180, beforePoints: 20, afterPoints: 200 }],
+    });
+    const short = outlook({ ...claude, projected: [point(NOW, 100)] }, NOW);
+    expect(short.resets[0]).toMatchObject({ beforePoints: null, afterPoints: null });
+    expect(outlook(claude, soon).resets).toEqual([]);
+  });
+
+  test('a refill that runs out again is another run-out, each with its own gap', () => {
+    const [first, second, third] = [NOW + DAY, NOW + 2 * DAY, NOW + 3 * DAY];
+    const twice = pool('claude', {
+      poolEmptyAtMs: first,
+      projected: [
+        point(NOW, 100),
+        point(first, 0),
+        point(second, 0),
+        point(second, 200),
+        point(second + 6 * HOUR, 0),
+        point(third, 0),
+        point(third, 200),
+        point(third + HOUR, 190),
+      ],
+      resets: [second, third].map((atMs) => ({ atMs, gainPoints: 200 })),
+    });
+    expect(outlook(twice, NOW).gaps).toEqual([
+      { emptyAtMs: first, backAtMs: second },
+      { emptyAtMs: second + 6 * HOUR, backAtMs: third },
+    ]);
+    const { events, shortages } = quotaBrief([twice], dashboard([]));
+    expect(events.map(({ kind }) => kind)).toEqual(['runs-out', 'resets', 'runs-out', 'resets']);
+    expect(shortages).toHaveLength(1);
+  });
+
+  test('leads with every provider together, without resets and counting them', async () => {
+    await i18n.changeLanguage('en');
+    const markup = show();
+    expect(markup).toMatch(/All usage runs out Dec 22, \d+:00 [AP]M at the total burn rate\./);
+    expect(markup).toMatch(/Counting resets, it lasts until Dec 24, \d+:00 [AP]M\./);
+    expect(markup).toContain('Runs out if nothing resets');
+    expect(markup).toContain('in 20h');
+    expect(markup).toContain('Runs out counting resets');
+    expect(markup).toContain('All pools: 260 → 440 points');
+  });
+
+  test('then gives each provider its own run-out, gap and resets', async () => {
+    await i18n.changeLanguage('en');
+    const markup = show();
+    const providers = markup.slice(markup.indexOf('By provider'));
+    expect(providers).toMatch(
+      /Claude 50\.0% Runs out Dec 22, \d+:00 [AP]M in 24h, then empty for 24h/
+    );
+    // The summaries come first: the total, each provider, then what happens next.
+    const lanes = providers.slice(
+      providers.indexOf('Coming up'),
+      providers.indexOf('Weekly remaining')
+    );
+    expect(lanes).toMatch(
+      /Claude Now 100 points Dec 22, \d+:00 [AP]M Runs out 24h gap Dec 23, \d+:00 [AP]M Resets 20 → 200 points Codex Now 300 points/
+    );
+    // Claude's line is marked empty from its run-out until its reset, and not after.
+    const markup2 = render('overview', [claude, codex]);
+    expect(
+      [...markup2.matchAll(/data-kind="([\w-]+)"( data-empty)?/g)].map((m) => [m[1], !!m[2]])
+    ).toEqual([
+      ['now', false],
+      ['runs-out', true],
+      ['resets', false],
+      ['now', false],
+    ]);
+    expect(providers).toMatch(/Codex 60\.0% Lasts past Jan 4 300 of 500 points/);
+  });
+
+  test('says when resets carry it past the range, when none comes in time, and when idle', async () => {
+    await i18n.changeLanguage('en');
+    expect(show({ poolEmptyAtMs: null })).toContain('Counting resets, it lasts past Dec 31.');
+    expect(show({ poolEmptyAtMs: NOW + 20 * HOUR })).toContain('No reset comes before then.');
+    expect(show({ rateEmptyAtMs: null })).toContain('All usage is not being used');
+    expect(show({ rateEmptyAtMs: NOW + 900 * DAY })).toContain('All usage lasts past Jan 4');
+    expect(show({ poolEmptyAtMs: NOW, remainingPoints: 0 })).toMatch(/All usage is empty/);
+  });
+
+  test('one provider is its own total, so it is not listed again', async () => {
+    await i18n.changeLanguage('en');
+    const markup = show({}, [claude]);
+    expect(markup).toContain('Claude runs out Dec 22');
+    expect(markup).not.toContain('By provider');
+  });
+
+  test('an account shows what its reset takes it from and to', async () => {
+    await i18n.changeLanguage('en');
+    expect(show()).toContain('Points at reset 40 → 200 ');
   });
 });
 

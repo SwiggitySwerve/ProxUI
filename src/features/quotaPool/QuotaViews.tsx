@@ -50,6 +50,8 @@ export function QuotaViews({
   const totalRefresh = single ? undefined : onRefreshAll;
   const brief = quotaBrief(pools, dashboard, isSpent);
   const lead = brief.shortages[0]?.pool ?? pools.find((pool) => !isRetired(pool)) ?? pools[0];
+  const showSource = (pool: QuotaPool) =>
+    pools.some((other) => other !== pool && other.provider === pool.provider);
   const cards = pools.map((pool, index) => {
     const key = poolKey(pool);
     const chartOpen = charts[key] ?? pool === lead;
@@ -62,7 +64,7 @@ export function QuotaViews({
         mode={mode}
         reveal={reveal}
         savedData={savedData}
-        showSource={pools.some((other) => other !== pool && other.provider === pool.provider)}
+        showSource={showSource(pool)}
         axis={single}
         chartOpen={chartOpen}
         onToggleChart={() => setCharts((current) => ({ ...current, [key]: !chartOpen }))}
@@ -157,6 +159,8 @@ export function QuotaViews({
     <>
       <QuotaBrief
         brief={brief}
+        pools={pools}
+        showSource={showSource}
         total={facts}
         dashboard={dashboard}
         mode={mode}

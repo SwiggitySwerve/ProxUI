@@ -8,6 +8,7 @@ import { sameResetCycle, sumKnown, weeklyOnlyAccountIds } from './values';
 import type {
   AccountQuotaWindow,
   AccountResets,
+  CombinedPoolResult,
   PoolAccount,
   PoolDashboard,
   PoolPoint,
@@ -674,6 +675,7 @@ function buildPool(
             HOUR_MS
         : null;
     const plan = weightOf(account, nowMs);
+    const resetsAt = status === 'ok' && sample?.resetAtMs ? sample.resetAtMs : null;
     return {
       id: account.id,
       sourceAccountId: account.sourceAccountId ?? null,
@@ -699,6 +701,14 @@ function buildPool(
             : emptyAt !== null && sample?.resetAtMs && emptyAt <= sample.resetAtMs
               ? emptyAt
               : null,
+      resetFromPoints:
+        sample && resetsAt !== null && resetsAt > nowMs && rates.burn !== null
+          ? Math.max(
+              0,
+              scale(account.id, sample.remainingPercent, sample.observedAtMs)! -
+                (rates.burn * multiplier * (resetsAt - nowMs)) / HOUR_MS
+            )
+          : null,
       windows: [],
       // Filled by the collector's latest reset reading.
       resets: null,
@@ -947,12 +957,26 @@ export function buildDashboard(
       times
     );
   };
-  const combined = (selected: QuotaPool[]) =>
-    combinedPools(
+  const combined = (selected: QuotaPool[]): CombinedPoolResult => {
+    const result = combinedPools(
       selected,
       (eligible) => history(eligible),
       (eligible, times) => eligible.map((pool) => history([pool], times))
     );
+    if (!result.series) return result;
+    const { remainingPoints, burnPointsPerHour } = result.series;
+    const rate = (burnPointsPerHour ?? 0) * options.multiplier;
+    return {
+      ...result,
+      series: {
+        ...result.series,
+        rateEmptyAtMs:
+          remainingPoints !== null && rate > 0
+            ? options.nowMs + (remainingPoints / rate) * HOUR_MS
+            : null,
+      },
+    };
+  };
   const combinedMembers = pools.filter(
     (pool) =>
       !discovered?.awaitingAuth.some(

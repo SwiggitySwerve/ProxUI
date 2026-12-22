@@ -5,6 +5,7 @@ import type {
   QuotaPool,
 } from '@/domain/quotaPool/types';
 import { countedLimit } from './countedLimit';
+import { outlook, type ResetStep } from './outlook';
 
 /** A pool the forecast says will be empty, and when its next reset ends that. */
 export interface PoolShortage {
@@ -16,7 +17,7 @@ export interface PoolShortage {
 
 export type BriefEvent = { atMs: number; pool: QuotaPool } & (
   | { kind: 'runs-out'; backAtMs: number | null }
-  | { kind: 'resets'; gainPoints: number }
+  | ({ kind: 'resets' } & ResetStep)
   | { kind: 'limit-back'; account: PoolAccount; limit: AccountQuotaWindow }
   /** `count` manual resets lapse unused at this moment. */
   | { kind: 'resets-expire'; count: number }
@@ -52,26 +53,20 @@ export function quotaBrief(
   const live = pools.filter((pool) => !isRetired(pool));
   const shortages = live
     .flatMap((pool): PoolShortage[] => {
-      const emptyAtMs = pool.poolEmptyAtMs;
-      if (emptyAtMs === null) return [];
-      const back = pool.resets.find((reset) => reset.atMs > emptyAtMs && reset.gainPoints > 0);
-      return [{ pool, emptyAtMs, backAtMs: back?.atMs ?? null }];
+      const { emptyAtMs, backAtMs } = outlook(pool, nowMs);
+      return emptyAtMs === null ? [] : [{ pool, emptyAtMs, backAtMs }];
     })
     .sort((a, b) => a.emptyAtMs - b.emptyAtMs);
 
-  const events: BriefEvent[] = shortages.map(({ pool, emptyAtMs, backAtMs }) => ({
-    kind: 'runs-out',
-    atMs: emptyAtMs,
-    pool,
-    backAtMs,
-  }));
+  const events: BriefEvent[] = [];
   const expiring = new Map<number, number>();
   let usable = 0;
   let held = 0;
   for (const pool of live) {
-    for (const reset of pool.resets)
-      if (reset.gainPoints > 0)
-        events.push({ kind: 'resets', atMs: reset.atMs, pool, gainPoints: reset.gainPoints });
+    const ahead = outlook(pool, nowMs);
+    for (const { emptyAtMs, backAtMs } of ahead.gaps)
+      events.push({ kind: 'runs-out', atMs: emptyAtMs, pool, backAtMs });
+    for (const reset of ahead.resets) events.push({ kind: 'resets', pool, ...reset });
     const counted = countedLimit(pool, dashboard);
     const lapses = new Map<number, number>();
     for (const account of pool.accounts) {

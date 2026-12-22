@@ -52,7 +52,7 @@ export function Cell({
   label,
   children,
 }: {
-  name: 'account' | 'left' | 'points' | 'burn' | 'runs' | 'reset' | 'limits' | 'manual';
+  name: 'account' | 'left' | 'points' | 'burn' | 'runs' | 'reset' | 'after' | 'limits' | 'manual';
   label?: ReactNode;
   children: ReactNode;
 }) {

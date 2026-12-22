@@ -88,7 +88,7 @@ test('Timeline reads every lane at one moment, by pointer and keyboard, clear of
 test('no layout overflows sideways at phone, laptop or desktop width', async ({ page }) => {
   await openQuota(page, buildFixtureDashboard(true));
   await dismissToasts(page);
-  for (const width of [390, 1100, 1440]) {
+  for (const width of [390, 700, 900, 1100, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, layout] of LAYOUTS) {
       await layoutButton(page, name).click();
@@ -104,6 +104,15 @@ test('no layout overflows sideways at phone, laptop or desktop width', async ({ 
           .map((element) => element.className);
       });
       expect(over, `${layout} at ${width}px`).toEqual([]);
+      // The card clips what doesn't fit it, so the page's own width can't show a cut-off line.
+      const cut = await page.evaluate(() => {
+        const card = document.querySelector('section[aria-label="What happens next"]');
+        const edge = card?.getBoundingClientRect().right ?? 0;
+        return [...(card?.querySelectorAll('*') ?? [])]
+          .filter((element) => element.getBoundingClientRect().right > edge)
+          .map((element) => element.textContent);
+      });
+      expect(cut, `${layout} summary at ${width}px`).toEqual([]);
       await page.locator('article summary').first().click();
     }
   }
