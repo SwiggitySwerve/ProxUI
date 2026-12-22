@@ -4,6 +4,8 @@ import { constants, Database } from 'bun:sqlite';
 import { pathToFileURL } from 'node:url';
 
 export const SNAPSHOT_ROWS_PER_STEP = 500;
+/** Page cache for the copy: a sixth of the source, and never less than this. */
+const MIN_CACHE_BYTES = 32 * 1024 * 1024;
 
 type Key = (string | number | bigint | Uint8Array | null)[];
 interface TableCopy {
@@ -38,7 +40,7 @@ export class UsageSnapshot {
   constructor(
     sourcePath: string,
     destPath: string,
-    private readonly options: { rowsPerStep?: number } = {}
+    private readonly options: { rowsPerStep?: number; minCacheBytes?: number } = {}
   ) {
     // ATTACH ':memory:' would open a different, empty database and back it up without complaint.
     if (!sourcePath || sourcePath === ':memory:') throw new Error('Usage snapshot needs a file');
@@ -54,13 +56,9 @@ export class UsageSnapshot {
       // temp_store matters: a multi-row INSERT keeps a statement journal of every page it dirties,
       // and the random-key indexes dirty one page per row. In a temp file that was ~25x the
       // database size in disk writes; in memory it is a few MB per step.
-      // cache_size: the random-key indexes (event_detail.execution_id, request_id) re-read and
-      // re-write pages the default 2 MB cache cannot hold. Measured on a 350 MB database:
-      // 2 MB cache -> 12 GB accounted IO; 32 MB -> 1.1 GB, worst step 18 ms; 64 MB -> 0.6 GB but
-      // the final commit flushes the whole dirty cache, worst step 40 ms.
       // journal_mode=OFF is refused here (it reads back "delete"); no matter: the file starts
       // empty, so its rollback journal never holds more than a header.
-      db.exec(`PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -32768;`);
+      db.exec(`PRAGMA synchronous = OFF; PRAGMA temp_store = MEMORY;`);
       const source = pathToFileURL(sourcePath);
       source.search = 'mode=ro';
       db.query('ATTACH DATABASE ? AS src').run(source.href);
@@ -68,6 +66,16 @@ export class UsageSnapshot {
       // The first read of `src` fixes the snapshot; it holds until COMMIT or close().
       const pageSize = db.query<{ page_size: number }, []>('PRAGMA src.page_size').get()!.page_size;
       db.exec(`PRAGMA main.page_size = ${pageSize}`);
+      // The random-key indexes (event_detail.execution_id, request_id) are a fifth of the file, and
+      // every row re-reads and re-writes pages the cache cannot hold: size the cache to the source.
+      // Accounted IO of a copy: 796 MB at 32 MB 7.0 GB, at 128 MB 1.5 GB; 1.6 GB at 32 MB 34 GB,
+      // at 256 MB 3.3 GB. The price is the final commit, one step that flushes the whole cache.
+      const pages = db.query<{ page_count: number }, []>('PRAGMA src.page_count').get()!.page_count;
+      const cacheBytes = Math.max(
+        this.options.minCacheBytes ?? MIN_CACHE_BYTES,
+        (pages * pageSize) / 6
+      );
+      db.exec(`PRAGMA main.cache_size = -${Math.ceil(cacheBytes / 1024)}`);
       const objects = db
         .query<{ name: string; sql: string; type: string }, []>(
           `SELECT name, sql, type FROM src.sqlite_master

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from 'bun:test';
 import { Database } from 'bun:sqlite';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import { readIoBytes } from '../server/usage/ioGovernor';
 import { normalizeUsagePayload } from '../server/usage/normalize';
 import { UsageSnapshot } from '../server/usage/snapshot';
 import { openUsageReader, UsageStore } from '../server/usage/store';
@@ -173,6 +174,28 @@ describe('paced usage snapshot', () => {
     const copy = new Database(f.dest, { readonly: true });
     cleanups.push(() => copy.close());
     expect(copy.query('PRAGMA page_size').get()).toEqual(f.reader.query('PRAGMA page_size').get());
+  });
+
+  test('the page cache grows with the database, so random-key indexes do not multiply its cost', () => {
+    const root = mkdtempSync('/dev/shm/prox-snapshot-test-');
+    cleanups.push(() => rmSync(root, { recursive: true, force: true }));
+    // About a fifth of the file is random-key index, as in usage.sqlite.
+    const live = new Database(join(root, 'live.sqlite'));
+    cleanups.push(() => live.close());
+    live.exec(`CREATE TABLE detail (seq INTEGER PRIMARY KEY, id TEXT NOT NULL UNIQUE, body BLOB);
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 60000)
+      INSERT INTO detail SELECT i, hex(randomblob(16)), zeroblob(150) FROM n`);
+    const dest = join(root, 'snapshot.sqlite');
+    const before = readIoBytes();
+    const snapshot = new UsageSnapshot(join(root, 'live.sqlite'), dest, {
+      minCacheBytes: 256 * 1024,
+    });
+    cleanups.push(() => snapshot.close());
+    while (!snapshot.step());
+    const after = readIoBytes();
+    // One read and one write of the file is 2; a cache left at the minimum costs over 20.
+    const bytes = after.read - before.read + after.written - before.written;
+    expect(bytes / statSync(dest).size).toBeLessThan(6);
   });
 
   test('closing an unfinished snapshot releases the read mark so the WAL can reset', () => {
