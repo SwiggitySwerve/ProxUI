@@ -3,10 +3,12 @@ import {
   useContext,
   useId,
   useMemo,
+  useRef,
   useState,
   type PointerEvent,
   type ReactNode,
 } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   AccountQuotaWindow,
   PoolAccount,
@@ -55,8 +57,13 @@ const toX = (scale: Scale, atMs: number) =>
 const READOUT_WIDTH = 224;
 const READOUT_HEIGHT = 150;
 const READOUT_TOP = 26;
+/** How far a finger moves before it is reading a chart rather than tapping it. */
+const DRAG_PX = 8;
 
-/** Lanes on one time axis, read together at one moment by pointer, touch or keyboard. */
+/**
+ * Lanes on one time axis, read together at one moment by pointer, touch or keyboard. A finger reads
+ * only while it is dragged sideways along a chart: taps open accounts and up-and-down scrolls.
+ */
 export function TimelineView({
   pools,
   total,
@@ -78,6 +85,8 @@ export function TimelineView({
   const [atMs, setAtMs] = useState<number | null>(null);
   // The app's own scroll containers stop anything sticking, so the readout stays by the pointer.
   const [readoutTop, setReadoutTop] = useState(READOUT_TOP);
+  const [touch, setTouch] = useState(false);
+  const dragFrom = useRef<number | null>(null);
   const { fromMs, toMs } = viewRange(dashboard, mode);
   const { nowMs } = dashboard;
   const scale = useMemo<Scale>(
@@ -88,12 +97,8 @@ export function TimelineView({
     const plot = plotRef.current?.getBoundingClientRect();
     if (!plot?.width || !(event.target instanceof Element)) return;
     const x = event.clientX - plot.left;
-    // A tap reads only from a lane's drawing; the pointer reads anywhere over the plot.
     const reads =
-      x >= 0 &&
-      x <= plot.width &&
-      event.target.closest('details > :not(summary)') === null &&
-      (event.pointerType === 'mouse' || event.target.closest('svg, [data-runway]') !== null);
+      x >= 0 && x <= plot.width && event.target.closest('details > :not(summary)') === null;
     if (reads)
       setReadoutTop(
         Math.max(
@@ -102,6 +107,12 @@ export function TimelineView({
         )
       );
     setAtMs(reads ? fromMs + (x / plot.width) * (toMs - fromMs) : null);
+    setTouch(event.pointerType !== 'mouse');
+  };
+  const endDrag = (event: PointerEvent) => {
+    if (event.pointerType === 'mouse') return;
+    dragFrom.current = null;
+    setAtMs(null);
   };
   // A moment that rolled out of the range when the data moved on is no longer read.
   const shown = atMs !== null && atMs >= fromMs && atMs <= toMs ? atMs : null;
@@ -124,23 +135,49 @@ export function TimelineView({
   };
   const heading = (at: number) =>
     `${moment(at)}${at > nowMs ? ` · ${t('quota_pool.projected')}` : ''}`;
-  // Beside the line, on whichever side has room; a phone's plot may have neither, so then at the far edge.
-  const readoutLeft = (at: number) => {
-    if (at + 10 + READOUT_WIDTH <= width) return at + 10;
-    if (at - 10 - READOUT_WIDTH >= 0) return at - 10 - READOUT_WIDTH;
-    return at < width / 2 ? Math.max(0, width - READOUT_WIDTH) : 0;
-  };
+  // Under a finger, or where the line can leave no room on either side, the readout would cover what
+  // is being read, so it sits at the bottom of the screen instead.
+  const docked = touch || width < 2 * (READOUT_WIDTH + 10);
+  const readoutLeft = (at: number) =>
+    at + 10 + READOUT_WIDTH <= width ? at + 10 : at - 10 - READOUT_WIDTH;
   const inspected = shown ?? Math.min(Math.max(nowMs, fromMs), toMs);
   const x = shown === null ? 0 : toX(scale, shown);
+  const readout = shown !== null && (
+    <div
+      className={v.readout}
+      data-docked={docked || undefined}
+      style={docked ? undefined : { left: readoutLeft(x), top: readoutTop, width: READOUT_WIDTH }}
+      aria-hidden="true"
+    >
+      <strong>{heading(shown)}</strong>
+      {read(shown).map((row) => (
+        <span key={row.key} style={row.accent}>
+          <i />
+          {row.name}
+          <b>{row.value}</b>
+        </span>
+      ))}
+    </div>
+  );
   return (
     <TimelineScale.Provider value={scale}>
       <section
         className={`${v.card} ${v.timeline}`}
         aria-label={label}
-        onPointerDown={readAt}
-        onPointerMove={(event) => {
-          if (event.pointerType === 'mouse' || event.buttons) readAt(event);
+        onPointerDown={(event) => {
+          if (event.pointerType === 'mouse') readAt(event);
+          else if (event.target instanceof Element && event.target.closest('svg[role="img"]'))
+            dragFrom.current = event.clientX;
         }}
+        onPointerMove={(event) => {
+          if (event.pointerType === 'mouse') readAt(event);
+          else if (dragFrom.current !== null) {
+            if (shown !== null || Math.abs(event.clientX - dragFrom.current) >= DRAG_PX)
+              readAt(event);
+          }
+        }}
+        onPointerUp={endDrag}
+        onPointerCancel={endDrag}
         onPointerLeave={(event) => {
           if (event.pointerType === 'mouse') setAtMs(null);
         }}
@@ -162,6 +199,7 @@ export function TimelineView({
               ].join(', ')}
               onChange={(event) => {
                 setReadoutTop(READOUT_TOP);
+                setTouch(false);
                 setAtMs(Number(event.target.value));
               }}
               onBlur={() => setAtMs(null)}
@@ -169,20 +207,7 @@ export function TimelineView({
             {shown !== null && (
               <>
                 <i className={v.cursor} style={{ left: x }} aria-hidden="true" />
-                <div
-                  className={v.readout}
-                  style={{ left: readoutLeft(x), top: readoutTop, width: READOUT_WIDTH }}
-                  aria-hidden="true"
-                >
-                  <strong>{heading(shown)}</strong>
-                  {read(shown).map((row) => (
-                    <span key={row.key} style={row.accent}>
-                      <i />
-                      {row.name}
-                      <b>{row.value}</b>
-                    </span>
-                  ))}
-                </div>
+                {docked ? createPortal(readout, document.body) : readout}
               </>
             )}
           </div>
