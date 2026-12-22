@@ -1,23 +1,24 @@
-import type { CSSProperties } from 'react';
-import type { PoolDashboard } from '@/domain/quotaPool/types';
+import type { PoolDashboard, QuotaPool } from '@/domain/quotaPool/types';
 import type { ChartMode } from './chartGeometry';
 import { DAY_MS } from '@/utils/time/durations';
-import type { BriefEvent, QuotaBrief as Brief } from './model/quotaBrief';
+import { EventLanes } from './EventLanes';
+import { outlook } from './model/outlook';
+import type { QuotaBrief as Brief } from './model/quotaBrief';
 import type { PoolTotalFacts } from './model/poolTotal';
 import { TotalNotes, TotalValue } from './PoolTotal';
-import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
+import { ProviderOutlooks } from './ProviderOutlooks';
+import { poolProviderLabel } from './providerPresentation';
+import { ResetPoints } from './ResetPoints';
 import { useQuotaFormat } from './useQuotaFormat';
-import styles from './QuotaPoolPage.module.scss';
 import v from './QuotaViews.module.scss';
-
-/** Events listed; the charts show the rest of the range. */
-const EVENTS_SHOWN = 6;
 
 const SCENARIO = { 0: 'idle', 0.5: 'half', 1: 'same', 2: 'double' } as const;
 
-/** The answer first: what runs out, when, for how long, and what happens next. */
+/** The answer first: how long all usage lasts, then each provider alone, then what happens next. */
 export function QuotaBrief({
   brief,
+  pools,
+  showSource,
   total,
   dashboard,
   mode,
@@ -25,6 +26,9 @@ export function QuotaBrief({
   onRefresh,
 }: {
   brief: Brief;
+  /** The shown pools, in the page's order. */
+  pools: readonly QuotaPool[];
+  showSource: (pool: QuotaPool) => boolean;
   total: PoolTotalFacts;
   dashboard: PoolDashboard;
   mode: ChartMode;
@@ -32,77 +36,84 @@ export function QuotaBrief({
   /** Absent when a pool's own note already offers it. */
   onRefresh?: () => void;
 }) {
-  const { t, number, moment, day, duration, windowName, limitName } = useQuotaFormat();
+  const { t, number, moment, day, duration, windowName } = useQuotaFormat();
   const { nowMs } = dashboard;
-  const poolName = (event: { pool: BriefEvent['pool'] }) =>
+  const single = pools.length === 1 ? pools[0] : null;
+  const poolName = (event: { pool: QuotaPool }) =>
     poolProviderLabel(t, event.pool.provider, event.pool.displayName);
+  const nameWindow = (name: string) =>
+    // The 5-hour view speaks for that quota alone: the same accounts may still have a week's.
+    dashboard.window === 'weekly' ? name : t('quota_pool.brief_five_hour', { pool: name });
+  // One unbroken date, however the sentence wraps.
+  const when = (atMs: number | null) => moment(atMs).replace(/ /g, '\u00a0');
+  const series = total.total?.series;
+  const ahead = series && series.projected.length > 0 ? outlook(series, nowMs) : null;
+  // Past the horizon a rate says little, and a date without its year would mislead.
+  const horizon = Math.max(dashboard.toMs, nowMs + 14 * DAY_MS);
+  const atRate = series?.rateEmptyAtMs ?? null;
+  const scope = single
+    ? nameWindow(poolName({ pool: single }))
+    : t(`quota_pool.brief_all${dashboard.window === 'weekly' ? '' : '_five_hour'}`);
   const [first] = brief.shortages;
   let headline: string;
-  if (!first)
+  let second: string | null = null;
+  if (ahead && series?.rateEmptyAtMs !== undefined) {
+    if (ahead.emptyAtMs !== null && ahead.emptyAtMs <= nowMs)
+      headline = t(`quota_pool.brief_empty${ahead.backAtMs === null ? '_open' : ''}`, {
+        pool: scope,
+        date: when(ahead.backAtMs),
+      });
+    else if (atRate === null) headline = t('quota_pool.brief_total_idle', { scope });
+    else if (atRate > horizon)
+      headline = t('quota_pool.brief_total_past', { scope, date: day(horizon) });
+    else {
+      headline = t('quota_pool.brief_total', { scope, date: when(atRate) });
+      second =
+        ahead.emptyAtMs === null
+          ? t('quota_pool.brief_resets_past', { date: day(dashboard.toMs) })
+          : ahead.emptyAtMs - atRate < 60_000
+            ? t('quota_pool.brief_resets_late')
+            : t('quota_pool.brief_resets_until', { date: when(ahead.emptyAtMs) });
+    }
+  } else if (!first)
     headline = brief.forecast
-      ? t('quota_pool.brief_lasts', {
-          date: day(Math.max(dashboard.toMs, nowMs + 14 * DAY_MS)),
-        })
+      ? t('quota_pool.brief_lasts', { date: day(horizon) })
       : t('quota_pool.brief_unknown');
   else {
-    const names = {
-      // The 5-hour view speaks for that quota alone: the same accounts may still have a week's.
-      pool:
-        dashboard.window === 'weekly'
-          ? poolName(first)
-          : t('quota_pool.brief_five_hour', { pool: poolName(first) }),
-      // One unbroken date, however the sentence wraps.
-      date: moment(first.emptyAtMs <= nowMs ? first.backAtMs : first.emptyAtMs).replace(
-        / /g,
-        '\u00a0'
-      ),
-      gap: first.backAtMs === null ? '' : duration(first.backAtMs - first.emptyAtMs),
-    };
     const state = first.emptyAtMs <= nowMs ? 'empty' : 'runs_out';
-    headline = t(`quota_pool.brief_${state}${first.backAtMs === null ? '_open' : ''}`, names);
+    headline = t(`quota_pool.brief_${state}${first.backAtMs === null ? '_open' : ''}`, {
+      pool: nameWindow(poolName(first)),
+      date: when(first.emptyAtMs <= nowMs ? first.backAtMs : first.emptyAtMs),
+      gap: first.backAtMs === null ? '' : duration(first.backAtMs - first.emptyAtMs),
+    });
   }
   const rate = mode === 'drain' ? 'drain' : 'burn';
   const rateValue =
     total.total?.series?.[rate === 'drain' ? 'drainPointsPerHour' : 'burnPointsPerHour'] ?? null;
-  const nextReset = brief.events.find((event) => event.kind === 'resets');
+  // The total's own next reset, or the soonest of the pools' where they can't be added up.
+  const poolReset = brief.events.find((event) => event.kind === 'resets');
+  const nextReset = ahead?.resets[0] ?? (poolReset?.kind === 'resets' ? poolReset : undefined);
+  const resetPools = brief.events
+    .filter((event) => event.kind === 'resets' && event.atMs === nextReset?.atMs)
+    .map(poolName)
+    .join(' + ');
   const { usable, held, expiring } = brief.resets;
-  const text = (event: BriefEvent): { what: string; detail: string | null } => {
-    const pool = poolName(event);
-    switch (event.kind) {
-      case 'runs-out':
-        return {
-          what: t('quota_pool.event_runs_out', { pool }),
-          detail:
-            event.backAtMs === null
-              ? null
-              : t('quota_pool.event_gap', { duration: duration(event.backAtMs - event.atMs) }),
-        };
-      case 'resets':
-        return {
-          what: t('quota_pool.event_resets', { pool }),
-          detail: `+${number(event.gainPoints)}`,
-        };
-      case 'limit-back':
-        return {
-          what: t('quota_pool.event_limit_back', { pool, limit: limitName(event.limit) }),
-          detail: nameOf(event.account),
-        };
-      case 'resets-expire':
-        return {
-          what: t('quota_pool.event_resets_expire', { pool }),
-          detail: t('quota_pool.event_unused', { n: event.count }),
-        };
-    }
-  };
   return (
-    <section className={`${v.card} ${v.brief}`} aria-label={t('quota_pool.brief_label')}>
+    <section
+      className={`${v.card} ${v.brief}`}
+      data-single={single ? '' : undefined}
+      aria-label={t('quota_pool.brief_label')}
+    >
       <div className={v.briefLead}>
-        <h2 data-calm={!first || undefined}>{headline}</h2>
+        <h2>
+          {headline} {second && <span>{second}</span>}
+        </h2>
         {brief.forecast && (
           <p className={v.basis}>
             {t(`quota_pool.brief_basis.${SCENARIO[dashboard.multiplier]}`, {
               hours: dashboard.lookbackHours,
-            })}
+            })}{' '}
+            {second && !single && t('quota_pool.brief_method')}
           </p>
         )}
         <dl className={v.briefFacts}>
@@ -126,13 +137,59 @@ export function QuotaBrief({
               {mode !== 'remaining' && <small>{t(`quota_pool.${rate}_definition`)}</small>}
             </dd>
           </div>
+          {ahead && atRate !== null && (
+            <>
+              <div>
+                <dt>{t('quota_pool.runs_out_no_resets')}</dt>
+                <dd>
+                  <strong>
+                    {atRate > horizon
+                      ? t('quota_pool.after_range', { date: day(horizon) })
+                      : moment(atRate)}
+                  </strong>
+                  {atRate <= horizon && (
+                    <small>
+                      {t('quota_pool.outlook_in', { duration: duration(atRate - nowMs) })}
+                    </small>
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>{t('quota_pool.runs_out_with_resets')}</dt>
+                <dd>
+                  <strong>
+                    {ahead.emptyAtMs === null
+                      ? t('quota_pool.after_range', { date: day(dashboard.toMs) })
+                      : moment(ahead.emptyAtMs)}
+                  </strong>
+                  {ahead.emptyAtMs !== null && (
+                    <small>
+                      {t(`quota_pool.outlook_in_${ahead.backAtMs === null ? 'open' : 'gap'}`, {
+                        duration: duration(ahead.emptyAtMs - nowMs),
+                        gap:
+                          ahead.backAtMs === null ? '' : duration(ahead.backAtMs - ahead.emptyAtMs),
+                      })}
+                    </small>
+                  )}
+                </dd>
+              </div>
+            </>
+          )}
           <div>
-            <dt>{t('quota_pool.next_reset')}</dt>
+            <dt>
+              {t('quota_pool.next_reset')}
+              {resetPools && !single && ` · ${resetPools}`}
+            </dt>
             <dd>
               <strong>{nextReset ? moment(nextReset.atMs) : '—'}</strong>
-              {nextReset?.kind === 'resets' && (
+              {nextReset && (
                 <small>
-                  {poolName(nextReset)} +{number(nextReset.gainPoints)}
+                  {ahead && !single && `${t('quota_pool.all')}: `}
+                  <ResetPoints
+                    before={nextReset.beforePoints}
+                    after={nextReset.afterPoints}
+                    gain={nextReset.gainPoints}
+                  />
                 </small>
               )}
             </dd>
@@ -155,32 +212,14 @@ export function QuotaBrief({
         </dl>
         <TotalNotes facts={total} dashboard={dashboard} mode="remaining" onRefresh={onRefresh} />
       </div>
-      <div className={v.coming}>
-        <h3>{t('quota_pool.coming_up')}</h3>
-        {brief.events.length === 0 ? (
-          <p className={v.quiet}>{t('quota_pool.coming_up_empty')}</p>
-        ) : (
-          <ol>
-            {brief.events.slice(0, EVENTS_SHOWN).map((event) => {
-              const { what, detail } = text(event);
-              return (
-                <li
-                  key={`${event.kind}-${event.pool.instanceId}-${event.pool.provider}-${event.atMs}-${event.kind === 'limit-back' ? `${event.account.id}-${event.limit.id}` : ''}`}
-                  data-kind={event.kind}
-                  style={poolProviderStyle(event.pool.provider).style as CSSProperties}
-                >
-                  <time dateTime={new Date(event.atMs).toISOString()}>{moment(event.atMs)}</time>
-                  <i aria-hidden="true" />
-                  <p>
-                    <span>{what}</span>
-                    {detail && <small className={styles.nowrap}>{detail}</small>}
-                  </p>
-                </li>
-              );
-            })}
-          </ol>
-        )}
-      </div>
+      {!single && <ProviderOutlooks pools={pools} dashboard={dashboard} showSource={showSource} />}
+      <EventLanes
+        events={brief.events}
+        pools={pools}
+        dashboard={dashboard}
+        showSource={showSource}
+        nameOf={nameOf}
+      />
     </section>
   );
 }

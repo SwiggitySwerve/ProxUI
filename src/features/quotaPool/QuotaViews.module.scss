@@ -2,7 +2,9 @@
 // and Side by side (a column per pool). The page's tokens and controls live in QuotaPoolPage.module.scss.
 
 $low: #ff7a70;
-$ledger: minmax(222px, 1.4fr) minmax(124px, 0.9fr) 50px 48px 118px 122px minmax(118px, 1.4fr) 88px;
+$ledger: minmax(222px, 1.4fr) minmax(124px, 0.9fr) 50px 48px 118px 134px minmax(118px, 1.4fr) 88px;
+$ledger-wide: minmax(222px, 1.4fr) minmax(124px, 0.9fr) 50px 48px 118px 122px 112px
+  minmax(118px, 1.4fr) 88px;
 $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1fr) 92px;
 
 @mixin sr-only {
@@ -268,7 +270,7 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
 /* Overview: the brief */
 .brief {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .briefLead {
   display: flex;
@@ -282,6 +284,11 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     line-height: 1.3;
     letter-spacing: -0.015em;
     text-wrap: balance;
+    > span {
+      display: block;
+      color: var(--text-secondary);
+      font-weight: 500;
+    }
   }
 }
 .basis {
@@ -313,76 +320,213 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     letter-spacing: 0;
   }
 }
-.coming {
+@media (min-width: 1600px), (min-width: 641px) and (max-width: 1099px) {
+  .briefFacts {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    // The two run-out dates share the balance's row; the rate starts the next one.
+    &:has(> :nth-child(6)) {
+      > :nth-child(2) {
+        order: 1;
+      }
+      > :nth-child(n + 5) {
+        order: 2;
+      }
+    }
+  }
+}
+// The same forecast, one provider at a time, beside the total's.
+.outlooks {
   min-width: 0;
-  padding: 16px 0 8px;
+  padding: 18px 22px;
   border-left: 1px solid var(--hairline);
   h3 {
-    margin: 0;
-    padding: 0 20px 8px;
+    margin: 0 0 10px;
     font-size: 14px;
     font-weight: 600;
   }
-  > p {
-    padding: 0 20px 12px;
-  }
-  // One date column, as wide as the longest date in the reader's language.
-  ol {
+  > ul {
     display: grid;
-    grid-template-columns: auto 9px minmax(0, 1fr);
-    gap: 0 10px;
+    gap: 18px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    > li {
+      display: grid;
+      gap: 8px 16px;
+      min-width: 0;
+      padding-left: 14px;
+      border-left: 2px solid var(--pool-accent);
+    }
+  }
+  h4 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 4px;
+    color: var(--text-secondary);
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  small {
+    color: var(--text-tertiary);
+    font-size: 13px;
+    font-weight: 400;
+  }
+}
+// Each summary's balance ends its heading, so the bars line up down the card.
+.outlooks .meter {
+  flex: 0 1 46%;
+  margin-left: auto;
+  color: var(--text-primary);
+}
+.outlookLead {
+  strong {
+    display: block;
+    font-size: 16px;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  small {
+    display: block;
+  }
+}
+.outlookNow {
+  margin-top: 5px !important;
+  color: var(--text-secondary);
+  font-size: 13px;
+}
+.coming {
+  container: coming / inline-size;
+  grid-column: 1 / -1;
+  min-width: 0;
+  padding: 14px 22px 18px;
+  border-top: 1px solid var(--hairline);
+  h3 {
+    margin: 0 0 10px;
+    font-size: 14px;
+    font-weight: 600;
+  }
+}
+// A lane per provider: a list down its line, or across it where there is room.
+.eventLanes {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr));
+  gap: 18px 24px;
+}
+.eventLane {
+  min-width: 0;
+  h4 {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    margin: 0 0 8px;
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  ol {
     margin: 0;
     padding: 0;
     list-style: none;
   }
   li {
+    position: relative;
     display: grid;
-    grid-column: 1 / -1;
-    grid-template-columns: subgrid;
-    align-items: baseline;
-    padding: 7px 20px;
-    border-top: 1px solid var(--hairline-soft);
+    align-content: start;
+    min-width: 0;
+    padding: 0 0 12px 20px;
     font-size: 13.5px;
-    // The detail ends its line, or takes the next one when there is no room for both.
-    > p {
-      display: flex;
-      flex-wrap: wrap;
-      align-items: baseline;
-      justify-content: space-between;
-      gap: 0 12px;
-      min-width: 0;
+    line-height: 1.4;
+    // The stretch from this event to the next.
+    &:not(:last-child)::before {
+      content: '';
+      position: absolute;
+      inset: 6px auto -6px 4px;
+      border-left: 2px solid var(--pool-accent);
+    }
+    &[data-empty]:not(:last-child)::before {
+      border-left: 2px dashed $low;
+    }
+    &:last-child {
+      padding-bottom: 0;
     }
   }
-  time {
-    color: var(--text-secondary);
-    font-size: 13px;
-    white-space: nowrap;
-  }
   i {
-    align-self: start;
+    position: absolute;
+    z-index: 1;
+    top: 5px;
+    left: 0;
     box-sizing: border-box;
-    margin-top: 5px;
-    width: 9px;
-    height: 9px;
+    width: 10px;
+    height: 10px;
     border-radius: 50%;
     background: var(--pool-accent);
   }
+  time,
   small {
     color: var(--text-secondary);
-    font-size: 13px;
+    font-size: 12.5px;
+    overflow-wrap: anywhere;
   }
   // A hollow mark is something ending; it also reads without colour.
   li:is([data-kind='runs-out'], [data-kind='resets-expire']) {
     i {
       border: 2px solid var(--pool-accent);
-      background: none;
+      background: var(--bg-primary);
     }
     small {
       color: var(--warning-text);
     }
   }
-  li[data-kind='runs-out'] span {
+  li:is([data-kind='runs-out'], [data-kind='now']) > span {
     font-weight: 600;
+  }
+}
+@container coming (min-width: 820px) {
+  .eventLanes {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .eventLane {
+    display: grid;
+    grid-template-columns: 104px minmax(0, 1fr);
+    align-items: start;
+    gap: 12px;
+    h4 {
+      margin: 0;
+      padding-top: 10px;
+    }
+    // Now and five events; every lane keeps the same columns.
+    ol {
+      display: grid;
+      grid-template-columns: repeat(6, minmax(0, 1fr));
+    }
+    li,
+    li:last-child {
+      padding: 16px 10px 0 0;
+    }
+    li:not(:last-child)::before {
+      inset: 4px 0 auto 0;
+      border-top: 2px solid var(--pool-accent);
+      border-left: 0;
+    }
+    li[data-empty]:not(:last-child)::before {
+      border-top: 2px dashed $low;
+      border-left: 0;
+    }
+    i {
+      top: 0;
+    }
+  }
+}
+@media (min-width: 1100px) {
+  // One pool is its own summary, so what comes next takes the place beside it.
+  .brief[data-single] .briefFacts {
+    margin-top: 0 !important;
+  }
+  .brief[data-single] .coming {
+    grid-column: auto;
+    border-top: 0;
+    border-left: 1px solid var(--hairline);
   }
 }
 
@@ -420,7 +564,7 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     .quiet {
       font-weight: 400;
     }
-    > :is([data-cell='runs'], [data-cell='reset']) {
+    > :is([data-cell='runs'], [data-cell='reset'], [data-cell='after']) {
       font-size: 13.5px;
       font-weight: 500;
     }
@@ -500,7 +644,30 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     display: none;
   }
 }
-@container ledger (max-width: 1019px) {
+// What the reset does has its own column where there is room, and sits under its date where not.
+.step {
+  white-space: nowrap;
+}
+.stepUnder:empty,
+.ledger .row > [data-cell='after'] {
+  display: none;
+}
+.facts .stepUnder:not(:empty),
+.ledger .cell[data-cell='reset'] .stepUnder:not(:empty) {
+  display: block;
+}
+@container ledger (min-width: 1180px) {
+  .ledger .row {
+    grid-template-columns: $ledger-wide;
+  }
+  .ledger .row > [data-cell='after'] {
+    display: block;
+  }
+  .ledger .cell[data-cell='reset'] .stepUnder:not(:empty) {
+    display: none;
+  }
+}
+@container ledger (max-width: 1027px) {
   .ledger .row {
     grid-template-columns: $ledger-mid;
   }
@@ -956,9 +1123,6 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
       padding-inline: 6px;
     }
   }
-  .brief {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .briefLead {
     padding: 16px 14px;
     > h2 {
@@ -966,26 +1130,23 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     }
   }
   .coming {
-    border-top: 1px solid var(--hairline);
-    border-left: 0;
-    h3,
-    > p {
-      padding-inline: 14px;
-    }
-    li {
-      padding-inline: 14px;
-    }
+    padding: 14px;
+  }
+  .outlooks {
+    padding: 14px;
   }
   .briefFacts dd > strong {
     font-size: 17px;
   }
 }
-@media (min-width: 641px) and (max-width: 1099px) {
+// Side by side, the two halves of the summary need a laptop's width.
+@media (max-width: 1099px) {
   .brief {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
   }
-  .briefLead {
-    padding-inline: 18px;
+  .outlooks {
+    border-top: 1px solid var(--hairline);
+    border-left: 0;
   }
 }
 

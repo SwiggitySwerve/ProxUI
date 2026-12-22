@@ -21,12 +21,14 @@ import { metricField, type ChartMode } from './chartGeometry';
 import { Cell, QuotaMeter } from './LimitValue';
 import { countedLimit } from './model/countedLimit';
 import { poolChip, type PoolChipIcon } from './model/poolChip';
+import { outlook } from './model/outlook';
 import { isRetired } from './model/quotaBrief';
 import type { QuotaLayout } from './model/viewState';
 import { PoolChart } from './PoolChart';
 import { PoolProviderMark } from './PoolProviderMark';
 import { PoolSignIn } from './PoolSignIn';
 import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
+import { ResetPoints } from './ResetPoints';
 import { RosterTools } from './RosterTools';
 import { LaneChart } from './Timeline';
 import { usePoolRoster } from './usePoolRoster';
@@ -129,12 +131,21 @@ export function PoolCard({
       <span className={styles.srOnly}>{t('quota_pool.forecast_unavailable')}</span>
     </span>
   );
+  const step = outlook(pool, dashboard.nowMs).resets.find(
+    (reset) => reset.atMs === pool.nextResetAtMs
+  );
+  const resetPoints = (bare: boolean) => (
+    <ResetPoints
+      bare={bare}
+      before={step?.beforePoints}
+      after={step?.afterPoints}
+      gain={pool.nextResetGainPoints}
+    />
+  );
   const nextReset = pool.nextResetAtMs !== null && (
     <>
       <span className={styles.nowrap}>{moment(pool.nextResetAtMs)}</span>
-      {pool.nextResetGainPoints !== null && pool.nextResetGainPoints > 0 && (
-        <small> +{number(pool.nextResetGainPoints)}</small>
-      )}
+      <small className={v.stepUnder}>{resetPoints(false)}</small>
     </>
   );
 
@@ -309,6 +320,9 @@ export function PoolCard({
           </Cell>
           <Cell name="reset" label={t('quota_pool.next_reset')}>
             {nextReset || none}
+          </Cell>
+          <Cell name="after" label={t('quota_pool.reset_points')}>
+            {resetPoints(true)}
           </Cell>
           <span className={v.poolEnd}>
             {badge}

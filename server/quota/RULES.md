@@ -247,6 +247,13 @@ excluded from projected spread bands. Signed drain plots Total and provider trac
 an explicit zero baseline in points/h.
 
 Overview, Timeline and Side by side draw the same payload; a layout never changes a number.
+
+The total has two run-out times, and the page names both. `rateEmptyAtMs` is the whole balance spent
+at the whole burn rate under the chosen scenario, as if nothing reset. `poolEmptyAtMs` is the forecast
+total reaching zero: resets count, and each provider spends only its own quota, so its demand ends
+when it is empty. A reset's points before and after are the two forecast points at its moment. An
+account's `resetFromPoints` is what its own rate leaves at its next reset, which refills it to its
+plan's points; like its predicted empty, it can differ from the pool's fill-first forecast.
 Completion polling reads dashboard status every second
 while collection is running, without requesting additional collections.
 
