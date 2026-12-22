@@ -1,20 +1,20 @@
+import type { CSSProperties } from 'react';
 import type { PoolDashboard, QuotaPool } from '@/domain/quotaPool/types';
 import type { ChartMode } from './chartGeometry';
 import { DAY_MS } from '@/utils/time/durations';
-import { EventLanes } from './EventLanes';
 import { outlook } from './model/outlook';
-import type { QuotaBrief as Brief } from './model/quotaBrief';
+import { trackRange } from './model/outlookTrack';
+import { isRetired, type QuotaBrief as Brief } from './model/quotaBrief';
 import type { PoolTotalFacts } from './model/poolTotal';
 import { TotalNotes, TotalValue } from './PoolTotal';
-import { ProviderOutlooks } from './ProviderOutlooks';
-import { poolProviderLabel } from './providerPresentation';
-import { ResetPoints } from './ResetPoints';
+import { OutlookTrack } from './OutlookTrack';
+import { poolKey } from './poolOrder';
+import { ProviderOutlook } from './ProviderOutlook';
+import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
 import { useQuotaFormat } from './useQuotaFormat';
 import v from './QuotaViews.module.scss';
 
-const SCENARIO = { 0: 'idle', 0.5: 'half', 1: 'same', 2: 'double' } as const;
-
-/** The answer first: how long all usage lasts, then each provider alone, then what happens next. */
+/** How long all usage lasts, then each provider alone, every one against the same week ahead. */
 export function QuotaBrief({
   brief,
   pools,
@@ -88,138 +88,97 @@ export function QuotaBrief({
     });
   }
   const rate = mode === 'drain' ? 'drain' : 'burn';
-  const rateValue =
-    total.total?.series?.[rate === 'drain' ? 'drainPointsPerHour' : 'burnPointsPerHour'] ?? null;
-  // The total's own next reset, or the soonest of the pools' where they can't be added up.
-  const poolReset = brief.events.find((event) => event.kind === 'resets');
-  const nextReset = ahead?.resets[0] ?? (poolReset?.kind === 'resets' ? poolReset : undefined);
-  const resetPools = brief.events
-    .filter((event) => event.kind === 'resets' && event.atMs === nextReset?.atMs)
-    .map(poolName)
-    .join(' + ');
+  const rateValue = series?.[rate === 'drain' ? 'drainPointsPerHour' : 'burnPointsPerHour'] ?? null;
   const { usable, held, expiring } = brief.resets;
+  const range = trackRange(dashboard);
   return (
-    <section
-      className={`${v.card} ${v.brief}`}
-      data-single={single ? '' : undefined}
-      aria-label={t('quota_pool.brief_label')}
-    >
-      <div className={v.briefLead}>
-        <h2>
-          {headline} {second && <span>{second}</span>}
-        </h2>
-        {brief.forecast && (
-          <p className={v.basis}>
-            {t(`quota_pool.brief_basis.${SCENARIO[dashboard.multiplier]}`, {
-              hours: dashboard.lookbackHours,
-            })}{' '}
-            {second && !single && t('quota_pool.brief_method')}
-          </p>
+    <section className={`${v.card} ${v.brief}`} aria-label={t('quota_pool.brief_label')}>
+      <div
+        className={v.briefRow}
+        data-lead=""
+        style={single ? (poolProviderStyle(single.provider).style as CSSProperties) : undefined}
+      >
+        <div className={v.briefLead}>
+          <h2>
+            {headline} {second && <span>{second}</span>}
+          </h2>
+          <dl>
+            <div>
+              <dt>{t('quota_pool.window_remaining', { window: windowName(dashboard.window) })}</dt>
+              <dd>
+                <TotalValue facts={total} mode="remaining" />
+              </dd>
+            </div>
+            <div>
+              <dt>
+                {t('quota_pool.recorded_rate', {
+                  rate: t(`quota_pool.${rate}`),
+                  hours: dashboard.lookbackHours,
+                })}
+              </dt>
+              <dd title={mode === 'remaining' ? undefined : t(`quota_pool.${rate}_definition`)}>
+                <strong>
+                  {number(rateValue)} <small>{t('quota_pool.points_hour')}</small>
+                </strong>
+              </dd>
+            </div>
+            <div>
+              <dt>{t('quota_pool.resets')}</dt>
+              <dd>
+                <strong>
+                  {held > 0
+                    ? t('quota_pool.reset_usable_part', { usable })
+                    : t('quota_pool.reset_none')}
+                </strong>{' '}
+                {expiring ? (
+                  <small>{t('quota_pool.resets_next_expiry', { date: day(expiring.atMs) })}</small>
+                ) : (
+                  held > usable && <small>{t('quota_pool.reset_held_part', { count: held })}</small>
+                )}
+              </dd>
+            </div>
+          </dl>
+          <TotalNotes facts={total} dashboard={dashboard} mode="remaining" onRefresh={onRefresh} />
+        </div>
+        {range && (
+          <OutlookTrack
+            axis
+            total={!single}
+            trace={single ?? series ?? null}
+            pool={single ?? undefined}
+            events={brief.events}
+            rateEmptyAtMs={atRate}
+            range={range}
+            nowMs={nowMs}
+            nameOf={nameOf}
+          />
         )}
-        <dl className={v.briefFacts}>
-          <div>
-            <dt>{t('quota_pool.window_remaining', { window: windowName(dashboard.window) })}</dt>
-            <dd>
-              <TotalValue facts={total} mode="remaining" />
-            </dd>
-          </div>
-          <div>
-            <dt>
-              {t('quota_pool.recorded_rate', {
-                rate: t(`quota_pool.${rate}`),
-                hours: dashboard.lookbackHours,
-              })}
-            </dt>
-            <dd>
-              <strong>
-                {number(rateValue)} <small>{t('quota_pool.points_hour')}</small>
-              </strong>
-              {mode !== 'remaining' && <small>{t(`quota_pool.${rate}_definition`)}</small>}
-            </dd>
-          </div>
-          {ahead && atRate !== null && (
-            <>
-              <div>
-                <dt>{t('quota_pool.runs_out_no_resets')}</dt>
-                <dd>
-                  <strong>
-                    {atRate > horizon
-                      ? t('quota_pool.after_range', { date: day(horizon) })
-                      : moment(atRate)}
-                  </strong>
-                  {atRate <= horizon && (
-                    <small>
-                      {t('quota_pool.outlook_in', { duration: duration(atRate - nowMs) })}
-                    </small>
-                  )}
-                </dd>
-              </div>
-              <div>
-                <dt>{t('quota_pool.runs_out_with_resets')}</dt>
-                <dd>
-                  <strong>
-                    {ahead.emptyAtMs === null
-                      ? t('quota_pool.after_range', { date: day(dashboard.toMs) })
-                      : moment(ahead.emptyAtMs)}
-                  </strong>
-                  {ahead.emptyAtMs !== null && (
-                    <small>
-                      {t(`quota_pool.outlook_in_${ahead.backAtMs === null ? 'open' : 'gap'}`, {
-                        duration: duration(ahead.emptyAtMs - nowMs),
-                        gap:
-                          ahead.backAtMs === null ? '' : duration(ahead.backAtMs - ahead.emptyAtMs),
-                      })}
-                    </small>
-                  )}
-                </dd>
-              </div>
-            </>
-          )}
-          <div>
-            <dt>
-              {t('quota_pool.next_reset')}
-              {resetPools && !single && ` · ${resetPools}`}
-            </dt>
-            <dd>
-              <strong>{nextReset ? moment(nextReset.atMs) : '—'}</strong>
-              {nextReset && (
-                <small>
-                  {ahead && !single && `${t('quota_pool.all')}: `}
-                  <ResetPoints
-                    before={nextReset.beforePoints}
-                    after={nextReset.afterPoints}
-                    gain={nextReset.gainPoints}
-                  />
-                </small>
-              )}
-            </dd>
-          </div>
-          <div>
-            <dt>{t('quota_pool.resets')}</dt>
-            <dd>
-              <strong>
-                {held > 0
-                  ? t('quota_pool.reset_usable_part', { usable })
-                  : t('quota_pool.reset_none')}
-              </strong>
-              {expiring ? (
-                <small>{t('quota_pool.resets_next_expiry', { date: moment(expiring.atMs) })}</small>
-              ) : (
-                held > usable && <small>{t('quota_pool.reset_held_part', { count: held })}</small>
-              )}
-            </dd>
-          </div>
-        </dl>
-        <TotalNotes facts={total} dashboard={dashboard} mode="remaining" onRefresh={onRefresh} />
       </div>
-      {!single && <ProviderOutlooks pools={pools} dashboard={dashboard} showSource={showSource} />}
-      <EventLanes
-        events={brief.events}
-        pools={pools}
-        dashboard={dashboard}
-        showSource={showSource}
-        nameOf={nameOf}
-      />
+      {!single && (
+        <ul aria-label={t('quota_pool.by_provider')}>
+          {pools
+            .filter((pool) => !isRetired(pool))
+            .map((pool) => (
+              <ProviderOutlook
+                key={poolKey(pool)}
+                pool={pool}
+                dashboard={dashboard}
+                showSource={showSource(pool)}
+              >
+                {range && pool.forecastState !== 'no-limit' && (
+                  <OutlookTrack
+                    trace={pool}
+                    pool={pool}
+                    events={brief.events}
+                    range={range}
+                    nowMs={nowMs}
+                    nameOf={nameOf}
+                  />
+                )}
+              </ProviderOutlook>
+            ))}
+        </ul>
+      )}
     </section>
   );
 }

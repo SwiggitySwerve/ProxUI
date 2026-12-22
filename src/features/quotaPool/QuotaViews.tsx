@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useContext } from 'react';
 import type { PoolDashboard, QuotaPool } from '@/domain/quotaPool/types';
 import { CapacityStrip } from './CapacityStrip';
 import type { ChartMode } from './chartGeometry';
 import { poolTotal } from './model/poolTotal';
-import { isRetired, quotaBrief } from './model/quotaBrief';
+import { quotaBrief } from './model/quotaBrief';
 import type { QuotaLayout } from './model/viewState';
+import { PageMemoryContext } from './pageMemory';
 import { PoolCard } from './PoolCard';
 import { movePool, poolKey } from './poolOrder';
 import { TotalNotes, TotalValue } from './PoolTotal';
@@ -42,19 +43,16 @@ export function QuotaViews({
   onReorder?: (order: string[]) => void;
 }) {
   const { t, number, windowName } = useQuotaFormat();
-  // Charts the reader opened or closed; the rest follow the headline.
-  const [charts, setCharts] = useState<Record<string, boolean>>({});
+  const memory = useContext(PageMemoryContext);
   const facts = poolTotal(pools, dashboard, provider);
   const single = pools.length === 1;
   // One pool's own note already says what its total's would.
   const totalRefresh = single ? undefined : onRefreshAll;
   const brief = quotaBrief(pools, dashboard, isSpent);
-  const lead = brief.shortages[0]?.pool ?? pools.find((pool) => !isRetired(pool)) ?? pools[0];
   const showSource = (pool: QuotaPool) =>
     pools.some((other) => other !== pool && other.provider === pool.provider);
   const cards = pools.map((pool, index) => {
     const key = poolKey(pool);
-    const chartOpen = charts[key] ?? pool === lead;
     return (
       <PoolCard
         key={key}
@@ -66,8 +64,8 @@ export function QuotaViews({
         savedData={savedData}
         showSource={showSource(pool)}
         axis={single}
-        chartOpen={chartOpen}
-        onToggleChart={() => setCharts((current) => ({ ...current, [key]: !chartOpen }))}
+        chartOpen={memory.of(key).chartOpen}
+        onToggleChart={() => memory.change(key, (current) => ({ chartOpen: !current.chartOpen }))}
         onRefresh={onRefresh}
         onRefreshAll={single ? onRefreshAll : undefined}
         move={

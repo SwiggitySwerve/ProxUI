@@ -3022,7 +3022,6 @@
     "brief_lasts": "{{date}} 之前没有额度池会耗尽。",
     "brief_unknown": "暂无预测。",
     "coming_up": "即将发生",
-    "coming_up_empty": "此范围内没有计划的事件。",
     "event_runs_out": "耗尽",
     "event_gap": "中断 {{duration}}",
     "event_resets": "重置",
@@ -3053,20 +3052,12 @@
     "brief_resets_late": "在此之前没有重置。",
     "brief_method": "计入重置时，各提供商只消耗自己的额度，因此可能有的已耗尽，其他仍有点数。",
     "runs_out_no_resets": "不计重置的耗尽时间",
-    "runs_out_with_resets": "计入重置的耗尽时间",
-    "outlook_in": "{{duration}} 后",
     "outlook_in_gap": "{{duration}} 后，随后 {{gap}} 无额度",
     "outlook_in_open": "{{duration}} 后，此范围内没有重置",
     "outlook_lasts": "可用到 {{date}} 之后",
     "by_provider": "按提供商",
     "reset_points": "重置时点数",
-    "reset_step": "{{before}} → {{after}} 点",
-    "brief_basis": {
-      "same": "按最近 {{hours}} 小时的速率。",
-      "half": "按最近 {{hours}} 小时速率的一半。",
-      "double": "按最近 {{hours}} 小时速率的两倍。",
-      "idle": "假设没有任何使用。"
-    }
+    "reset_step": "{{before}} → {{after}} 点"
   },
   "provider_sources": {
     "discovery_error": "无法获取代理实例列表。请重新加载以重试。",

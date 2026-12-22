@@ -15,6 +15,7 @@ import type {
 } from '../src/domain/quotaPool/types';
 import { quotaBrief } from '../src/features/quotaPool/model/quotaBrief';
 import { outlook } from '../src/features/quotaPool/model/outlook';
+import { filledSpans, placeLabels, trackRange } from '../src/features/quotaPool/model/outlookTrack';
 import { traceAt } from '../src/features/quotaPool/model/timeline';
 import { QUOTA_LAYOUTS, type QuotaLayout } from '../src/features/quotaPool/model/viewState';
 import { formatPoolDuration } from '../src/features/quotaPool/presentation';
@@ -177,7 +178,6 @@ describe('the page headline', () => {
     await i18n.changeLanguage('en');
     const markup = text(render('overview', [claude, pool('codex')]));
     expect(markup).toMatch(/Claude runs out Dec 22, \d+:00 [AP]M, then has nothing for 40h\./);
-    expect(markup).toContain('At the rate of the last 3h.');
     expect(markup).toContain('40h gap');
   });
 
@@ -262,40 +262,78 @@ describe('the summary of all usage', () => {
   test('leads with every provider together, without resets and counting them', async () => {
     await i18n.changeLanguage('en');
     const markup = show();
-    expect(markup).toMatch(/All usage runs out Dec 22, \d+:00 [AP]M at the total burn rate\./);
+    expect(markup).toMatch(/All usage runs out Dec 22, \d+:00 [AP]M if nothing resets\./);
     expect(markup).toMatch(/Counting resets, it lasts until Dec 24, \d+:00 [AP]M\./);
-    expect(markup).toContain('Runs out if nothing resets');
-    expect(markup).toContain('in 20h');
-    expect(markup).toContain('Runs out counting resets');
-    expect(markup).toContain('All pools: 260 → 440 points');
+    // The total's own track: both run-outs, and what its reset does to the balance.
+    expect(markup).toMatch(
+      /Runs out if nothing resets Dec 22, \d+:00 [AP]M Resets Dec 23, \d+:00 [AP]M 260 → 440 Runs out Dec 24/
+    );
   });
 
   test('then gives each provider its own run-out, gap and resets', async () => {
     await i18n.changeLanguage('en');
-    const markup = show();
-    const providers = markup.slice(markup.indexOf('By provider'));
-    expect(providers).toMatch(
-      /Claude 50\.0% Runs out Dec 22, \d+:00 [AP]M in 24h, then empty for 24h/
+    const markup = render('overview', [claude, codex]);
+    const [, first, second] = markup
+      .slice(0, markup.indexOf('<article'))
+      .split('<h3')
+      .map((part) => text(`<h3${part}`));
+    expect(first).toMatch(
+      /Claude 50\.0% 100 of 200 points · 10\/h Runs out Dec 22, \d+:00 [AP]M in 24h, then empty for 24h/
     );
-    // The summaries come first: the total, each provider, then what happens next.
-    const lanes = providers.slice(
-      providers.indexOf('Coming up'),
-      providers.indexOf('Weekly remaining')
+    // Its track names the same events in order, for a phone's list and a screen reader.
+    expect(first).toMatch(
+      /Runs out Dec 22, \d+:00 [AP]M 24h gap Resets Dec 23, \d+:00 [AP]M 20 → 200/
     );
-    expect(lanes).toMatch(
-      /Claude Now 100 points Dec 22, \d+:00 [AP]M Runs out 24h gap Dec 23, \d+:00 [AP]M Resets 20 → 200 points Codex Now 300 points/
-    );
-    // Claude's line is marked empty from its run-out until its reset, and not after.
-    const markup2 = render('overview', [claude, codex]);
-    expect(
-      [...markup2.matchAll(/data-kind="([\w-]+)"( data-empty)?/g)].map((m) => [m[1], !!m[2]])
-    ).toEqual([
-      ['now', false],
-      ['runs-out', true],
-      ['resets', false],
-      ['now', false],
+    expect(second).toContain('Codex 60.0% 300 of 500 points · 10/h Lasts past Jan 4');
+  });
+
+  test('a track is filled while there is quota, on one scale of a week or a day', () => {
+    const view = dashboard([]);
+    const range = trackRange(view)!;
+    expect(range).toEqual({ fromMs: NOW, toMs: NOW + 7 * DAY });
+    expect(trackRange({ ...view, window: 'five-hour' })?.toMs).toBe(NOW + DAY);
+    // Dates that don't start from now have no week ahead to draw.
+    expect(trackRange({ ...view, fromMs: NOW + DAY })).toBeNull();
+    expect(trackRange({ ...view, toMs: NOW + HOUR })).toBeNull();
+
+    const spans = (...gaps: { emptyAtMs: number; backAtMs: number | null }[]) =>
+      filledSpans(gaps, range).map((span) => span.map((atMs) => (atMs - NOW) / DAY));
+    expect(spans()).toEqual([[0, 7]]);
+    expect(spans({ emptyAtMs: NOW + DAY, backAtMs: NOW + 2 * DAY })).toEqual([
+      [0, 1],
+      [2, 7],
     ]);
-    expect(providers).toMatch(/Codex 60\.0% Lasts past Jan 4 300 of 500 points/);
+    expect(spans({ emptyAtMs: NOW, backAtMs: NOW + 3 * DAY })).toEqual([[3, 7]]);
+    expect(spans({ emptyAtMs: NOW + DAY, backAtMs: null })).toEqual([[0, 1]]);
+    expect(spans({ emptyAtMs: NOW + 9 * DAY, backAtMs: null })).toEqual([[0, 7]]);
+  });
+
+  test('track labels never touch: all the dates that fit come before any longer wording', () => {
+    const widths = [200, 100];
+    // Alone, the longest; crowded, both dates; the second then grows into the free room.
+    expect(placeLabels([{ px: 0, widths }], 500)).toEqual([{ size: 0, end: false }]);
+    expect(
+      placeLabels(
+        [
+          { px: 0, widths },
+          { px: 120, widths },
+        ],
+        500
+      )
+    ).toEqual([
+      { size: 1, end: false },
+      { size: 0, end: false },
+    ]);
+    // Past the edge it ends at its moment, and a minor one never takes a main one's place.
+    expect(
+      placeLabels(
+        [
+          { px: 440, widths, minor: true },
+          { px: 450, widths },
+        ],
+        500
+      )
+    ).toEqual([null, { size: 0, end: true }]);
   });
 
   test('says when resets carry it past the range, when none comes in time, and when idle', async () => {
@@ -311,7 +349,7 @@ describe('the summary of all usage', () => {
     await i18n.changeLanguage('en');
     const markup = show({}, [claude]);
     expect(markup).toContain('Claude runs out Dec 22');
-    expect(markup).not.toContain('By provider');
+    expect(render('overview', [claude])).not.toContain('By provider');
   });
 
   test('an account shows what its reset takes it from and to', async () => {
@@ -369,12 +407,14 @@ describe('the three layouts', () => {
     expect(markup).toMatch(/aria-valuetext="Dec 21, [^"]*, All pools 100, Claude 100, Codex 100"/);
   });
 
-  test('Overview opens the chart the headline is about and keeps the others closed', async () => {
+  test('Overview leaves every chart closed until the reader opens one', async () => {
     await i18n.changeLanguage('en');
-    const markup = render('overview', [claude, { ...pool('codex'), poolEmptyAtMs: NOW + DAY }]);
-    expect(markup).toMatch(/aria-expanded="false" aria-controls="pool-claude-hub-claude-chart"/);
-    expect(markup).toMatch(/aria-expanded="true" aria-controls="pool-codex-hub-codex-chart"/);
-    expect(markup.match(/role="img"/g)).toHaveLength(1);
+    const short = { ...pool('codex'), poolEmptyAtMs: NOW + DAY };
+    for (const pools of [[claude, short], [short]]) {
+      const markup = render('overview', pools);
+      expect(markup).toMatch(/aria-expanded="false" aria-controls="pool-codex-hub-codex-chart"/);
+      expect(markup).not.toMatch(/aria-expanded="true"|role="img"/);
+    }
   });
 
   test('a server that reports no manual resets field leaves the page standing', () => {

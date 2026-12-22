@@ -424,7 +424,7 @@ test('Shared-hub providers stay independently pinnable and spotlighting a zero-c
     combined: {
       ...base.combined,
       all: {
-        ...base.combined!.all,
+        ...base.combined!.all!,
         layers: sharedLayers,
       },
     },

@@ -37,6 +37,7 @@ import { useAuthStore } from '../src/stores/useAuthStore';
 import { PoolCard } from '../src/features/quotaPool/PoolCard';
 import { AccountDetails } from '../src/features/quotaPool/AccountDetails';
 import { AllPoolsRow } from '../src/features/quotaPool/QuotaLedger';
+import { PageMemoryContext, UNTOUCHED } from '../src/features/quotaPool/pageMemory';
 import { QuotaViews } from '../src/features/quotaPool/QuotaViews';
 import { countedLimit } from '../src/features/quotaPool/model/countedLimit';
 import { poolTotal } from '../src/features/quotaPool/model/poolTotal';
@@ -1482,13 +1483,16 @@ describe('combined lanes chart model & rendering', () => {
       },
     };
     const markup = renderToStaticMarkup(
-      createElement(AllPoolsRow, {
-        facts: poolTotal([claude, staleCodex], shown, 'all'),
-        dashboard: shown,
-        mode: 'remaining',
-        savedData: false,
-        defaultOpen: true,
-      })
+      createElement(
+        PageMemoryContext,
+        { value: { of: () => ({ ...UNTOUCHED, chartOpen: true }), change: () => {} } },
+        createElement(AllPoolsRow, {
+          facts: poolTotal([claude, staleCodex], shown, 'all'),
+          dashboard: shown,
+          mode: 'remaining',
+          savedData: false,
+        })
+      )
     );
     const claudeStart = markup.indexOf('data-series="legacy:claude"');
     const codexStart = markup.indexOf('data-series="legacy:codex"');
