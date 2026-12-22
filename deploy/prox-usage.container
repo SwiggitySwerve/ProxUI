@@ -17,6 +17,9 @@ Environment=PROX_USAGE_CPAMP_RETIRED=1
 # backup.json configures the paced nightly backup (usage/daily, usage/weekly).
 Volume=%h/.config/prox-usage:/config:ro
 Environment=PROX_USAGE_BACKUP_CONFIG=/config/backup.json
+# The quota history (prox-history's database) is copied with it, read-only.
+Volume=%h/.local/share/prox-history:/quota:ro
+Environment=PROX_USAGE_BACKUP_QUOTA_PATH=/quota/quota.sqlite
 Environment=PROX_USAGE_CLIENT_ALIASES_PATH=/config/client-aliases.json
 # The backup snapshot is written to tmpfs and needs the database size plus 10% free.
 ShmSize=2g

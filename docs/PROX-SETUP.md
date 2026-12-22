@@ -211,7 +211,8 @@ backup and retain the previous UI/history images. Stop `prox-history` before
 copying its database directory (including any WAL files), or use SQLite's online
 backup API while it runs. Do not copy only a live `.sqlite` file. Store backups
 privately; they contain account metadata. This is an operator prerequisite, not
-an automated backup in `scripts/deploy-homelab.sh`.
+an automated backup in `scripts/deploy-homelab.sh`. The nightly job below also stores a
+daily copy, `usage/daily/quota-YYYYMMDD.sqlite`, but it can be a day old.
 
 Source attribution adds ownership/alias tables in one transaction. The explicit
 prior-deployment mapping in `server/quota/identity.ts` retains legacy account IDs
@@ -365,12 +366,12 @@ oneshot chain at **04:20 UTC**, without catch-up. The units run self-contained
 bundles, not a checkout: `scripts/deploy-homelab.sh` builds `dist/usage-jobs/usage-nightly.js`
 and `usage-parity.js` (`bun run build:usage-jobs`, part of `bun run verify`) from the commit it
 deploys, installs both by temp-file-and-rename into `~/.local/share/prox/usage-jobs/`, and
-runs `usage-nightly.js --check-install` (starts the sibling parity bundle with `--help`; no
-network or keys) before reloading systemd. The nightly bundle spawns `usage-parity.js` from
-its own directory. Both units use that directory as `WorkingDirectory` and write parity evidence
+runs `usage-nightly.js --check-install` (starts the sibling parity and restore-check bundles
+with `--help`; no network or keys) before reloading systemd. The nightly bundle spawns `usage-parity.js` and
+`usage-restore-check.js` from its own directory. Both units use that directory as `WorkingDirectory` and write parity evidence
 to `~/.local/share/prox/usage-evidence/` (`PROX_USAGE_EVIDENCE_DIR`); a manual repo run keeps
 the `docs/evidence/prox-usage-parity/` default. `scripts/usage-nightly.ts` waits for **prune → reconcile →
-backup → quick/event parity**, observing each job's terminal success
+backup → restore check → quick/event parity**, observing each job's terminal success
 and completed cleanup before starting the next. It reads the management bearer
 inside the process, polls `/v1/jobs` every ten seconds through the shared PSI gate,
 and stops on job/API/parity failure. It enforces today's absolute **12:00 UTC**
@@ -401,9 +402,12 @@ whole oneshot has a 7h40min start timeout as a backstop.
 
 The backup step runs by default (paced snapshot, then upload). Set
 `PROX_USAGE_ENABLE_PACED_BACKUP=0` in a nightly-service override to skip it for a
-night; it needs a working `~/.config/prox-usage/backup.json`. The restore check is a
-separate manual command, `bun ~/.local/share/prox/usage-jobs/usage-restore-check.js`
-(see server/usage/RULES.md, Restore check). The old independent prune/reconcile/backup/parity timers are no longer
+night; it needs a working `~/.config/prox-usage/backup.json`. It copies the usage
+database and the quota history. The chain then downloads the new usage copy and compares it
+with the live database; the same check runs by hand as
+`bun ~/.local/share/prox/usage-jobs/usage-restore-check.js` (see server/usage/RULES.md,
+Restore check). The Quota page's **Data collection** section shows the last good backup and
+why the latest one failed. The old independent prune/reconcile/backup/parity timers are no longer
 shipped. On upgrades, deployment disables/stops each retired timer, removes its
 unit and enable link, then reloads systemd; missing timers are tolerated, manager
 failures stop deployment. The sole nightly timer remains disabled. `prox-usage-job@.service` and `prox-usage-parity.service` remain for

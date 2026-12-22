@@ -409,8 +409,19 @@ it is never larger than the database: one copy in `/dev/shm` at a time, plus the
 10% for growth during the copy). It copies the database into a private temporary
 directory with `UsageSnapshot` (`snapshot.ts`), then uploads 64 KiB chunks using a
 PUT signed by the pinned Bun `S3Client`. Each chunk counts its tmpfs read plus
-network write and is paced before sending, with backpressure and no redirect or
-automatic retry. Temp files are deleted on success, failure and cancellation.
+network write and is paced before sending, with backpressure and no redirect.
+A lost connection, an upload that waits 5 minutes on the network, or a 5xx is tried
+again after 30 s and after 2 minutes, from the same snapshot; a 4xx is not. The
+`fetch` sets `timeout: false`: Bun otherwise ends it after 5 to 6 minutes even while
+the body is being sent, which a paced copy over ~600 MB outlasts. The stall watchdog
+bounds it instead. Temp files are deleted on success, failure and
+cancellation. Failure messages are fixed text (`BackupError`), so the job report,
+`last_error` and the page can show them.
+
+When `PROX_USAGE_BACKUP_QUOTA_PATH` is set (the shipped container sets it, with
+prox-history's directory mounted read-only), the same job then copies that database the
+same way, as `quota-YYYYMMDD.sqlite` beside each usage key. A failure there fails the
+job as `Quota history: <reason>`, although the usage copy is already stored.
 
 **Why not VACUUM INTO or the online backup API.** VACUUM is one indivisible
 operation and rebuilds every index. The SQLite backup API restarts whenever
@@ -473,6 +484,10 @@ on every path, and prints one JSON verdict (exit 0 pass, 1 fail, 130 interrupted
   listed as `unchecked` with the backup's row count.
 - `failures`: closed-vocabulary strings; empty when `ok`.
 
+It considers only `usage-YYYYMMDD.sqlite` objects, never the quota copies. The nightly
+chain runs it after every completed backup and stores the result through
+`POST /v1/jobs/outcome`; a failed check fails the night.
+
 The coordinator configures the off-pool target and records the restore drill.
 
 
@@ -516,7 +531,12 @@ The coordinator configures the off-pool target and records the restore drill.
     Cancellation is idempotent for the latest finished job. Both commands accept
     optional `clientToken`; accepted tokens are echoed in the report and cancellation
     checks supplied tokens atomically (ownership contract below). Poll until settled.
-  - `GET /v1/jobs`: latest report or null. `GET /v1/status` includes the same
+  - `POST /v1/jobs/outcome` with `{"check":"restore-check","ok":false,"error":"…"}`
+    stores the result of a check that runs outside this process. Only the names in
+    `REPORTED_CHECKS` and plain text (`isOutcomeError`) are accepted.
+  - `GET /v1/jobs`: latest report or null under `job`, and every kind's stored outcome
+    under `outcomes`. prox-history serves the backup and restore-check outcomes to the
+    browser as `GET /prox/backups` (`server/backupHealth.ts`). `GET /v1/status` includes the same
     progress under `writer.job`. Both reads refresh the report through worker RPC.
   These routes use `server/http/auth.ts`'s same bearer check as `/v1/status`;
   only `/healthz` is public. Unknown command fields, invalid kinds/IDs, malformed
@@ -836,7 +856,7 @@ The sole shipped nightly timer is `prox-usage-nightly.timer`, nonpersistent at
 `~/.local/share/prox/usage-jobs/usage-nightly.js` (built from `scripts/usage-nightly.ts` by
 `bun run build:usage-jobs` and installed atomically by `scripts/deploy-homelab.sh`, never run
 from a checkout; it spawns `usage-parity.js` beside itself; evidence goes to
-`PROX_USAGE_EVIDENCE_DIR`, `~/.local/share/prox/usage-evidence/`) under ionice/nice: prune → reconcile → backup → parity. Each job is polled
+`PROX_USAGE_EVIDENCE_DIR`, `~/.local/share/prox/usage-evidence/`) under ionice/nice: prune → reconcile → backup → restore check → parity. Each job is polled
 through GET `/v1/jobs` until `succeeded` AND `finishedAtMs` is present, so source
 cleanup releases the bulk slot before the next start. A failure, replaced job,
 HTTP error or nonzero parity stops the chain; incomplete parity remains exit 2.
@@ -1000,9 +1020,11 @@ restarted hub reports the new process's id.
 "no main-thread stall over 1 s" sign-off. The exporter shim may ignore the key.
 
 The version-1 snapshot also includes `jobs` for import, reconcile, verify, backup
-and prune, each with nullable `last_success_seconds` and `last_failure_seconds`.
+and prune, and for the reported `restore-check`, each with nullable
+`last_success_seconds`, `last_failure_seconds` and `last_error` (why the last failure
+failed, kept after a later success).
 The writer loads `meta` keys `job-outcome:<kind>` at init and stores JSON
-`lastSuccessAtMs` / `lastFailureAtMs` from terminal `finishedAtMs` before publishing
+`lastSuccessAtMs` / `lastFailureAtMs` / `lastError` from terminal `finishedAtMs` before publishing
 completion; cancellation changes neither. Saved values must be JSON objects with
 nullable, finite, non-negative integer millisecond fields. Invalid JSON or shapes
 default both fields to null; an invalid field defaults only that field to null,

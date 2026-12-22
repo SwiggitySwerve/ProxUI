@@ -1,5 +1,5 @@
 // Worker-owned bulk orchestration. No sockets or HTTP; database work goes through bounded chunks.
-import { loadBackupConfig, UsageBackup } from './backup';
+import { BackupError, loadBackupConfig, UsageBackup } from './backup';
 import { runCpampJob } from './importCpamp';
 import type { RollupWriteResult } from './rollup';
 import { IoGovernor, runIoChunk, type ChunkScheduler, type IoGovernorOptions } from './ioGovernor';
@@ -17,21 +17,26 @@ import {
   ROLLUP_BACKFILL_BUSY_ERROR,
   type RollupBackfillReport,
   isBulkJobClientToken,
+  isOutcomeError,
+  REPORTED_CHECKS,
   type BulkJobConfig,
   type BulkJobHealth,
   type BulkJobKind,
   type BulkJobReport,
+  type OutcomeKind,
+  type ReportedCheck,
 } from './writerProtocol';
 
 interface JobOutcome {
   lastSuccessAtMs: number | null;
   lastFailureAtMs: number | null;
+  lastError: string | null;
 }
-const outcomeKey = (kind: BulkJobKind) => `job-outcome:${kind}`;
+const outcomeKey = (kind: OutcomeKind) => `job-outcome:${kind}`;
 
 export class UsageBulkJobs {
   readonly outcomeError: boolean = false;
-  private readonly outcomes = new Map<BulkJobKind, JobOutcome>();
+  private readonly outcomes = new Map<OutcomeKind, JobOutcome>();
   private governor: IoGovernor | null = null;
   /** Governor totals when the running job started; null once its IO is frozen in the report. */
   private ioBase: BulkJobReport['io'] | null = null;
@@ -57,9 +62,13 @@ export class UsageBulkJobs {
     private readonly config: BulkJobConfig = {},
     private readonly governorOptions: IoGovernorOptions = {}
   ) {
-    for (const kind of BULK_JOB_KINDS) {
+    for (const kind of [...BULK_JOB_KINDS, ...REPORTED_CHECKS]) {
       const saved = store.getMeta(outcomeKey(kind));
-      const outcome: JobOutcome = { lastSuccessAtMs: null, lastFailureAtMs: null };
+      const outcome: JobOutcome = {
+        lastSuccessAtMs: null,
+        lastFailureAtMs: null,
+        lastError: null,
+      };
       if (saved !== null) {
         try {
           const parsed: unknown = JSON.parse(saved);
@@ -74,6 +83,9 @@ export class UsageBulkJobs {
               outcome[field] = value;
             else this.outcomeError = true;
           }
+          // Outcomes saved before reasons were kept have none.
+          const reason = (parsed as Record<string, unknown>).lastError;
+          if (isOutcomeError(reason)) outcome.lastError = reason;
         } catch {
           // Health metadata must not prevent collection or expose stored text in diagnostics.
           this.outcomeError = true;
@@ -92,9 +104,25 @@ export class UsageBulkJobs {
             outcome.lastSuccessAtMs === null ? null : outcome.lastSuccessAtMs / 1000,
           last_failure_seconds:
             outcome.lastFailureAtMs === null ? null : outcome.lastFailureAtMs / 1000,
+          last_error: outcome.lastError,
         },
       ])
     ) as BulkJobHealth;
+  }
+
+  /** A check that ran in its own process; stored like a job's outcome, so it alerts like one. */
+  async recordOutcome(check: ReportedCheck, ok: boolean, error?: string): Promise<void> {
+    await this.scheduleChunk('outcome', () => this.saveOutcome(check, ok, Date.now(), error));
+  }
+
+  /** Run in the writer queue: it commits on the sole write connection. */
+  private saveOutcome(kind: OutcomeKind, ok: boolean, atMs: number, error?: string): void {
+    const before = this.outcomes.get(kind)!;
+    const outcome: JobOutcome = ok
+      ? { ...before, lastSuccessAtMs: atMs }
+      : { ...before, lastFailureAtMs: atMs, lastError: isOutcomeError(error) ? error : null };
+    this.store.setMeta(outcomeKey(kind), JSON.stringify(outcome));
+    this.outcomes.set(kind, outcome);
   }
 
   report(): BulkJobReport | null {
@@ -282,6 +310,8 @@ export class UsageBulkJobs {
         this.backup ??= new UsageBackup(loadBackupConfig(this.config.backupConfigPath), {
           governor: this.governor,
           scheduleChunk: this.scheduleChunk,
+          quotaPath:
+            this.config.backupQuotaPath ?? process.env.PROX_USAGE_BACKUP_QUOTA_PATH ?? undefined,
         });
         // The backup instance retains last-success state; each run receives its own signal.
         report.result = { kind: 'backup', report: await this.backup.run(this.store, signal) };
@@ -312,12 +342,13 @@ export class UsageBulkJobs {
       report.state = 'succeeded';
     } catch (error) {
       report.state = signal.aborted ? 'cancelled' : 'failed';
-      // SQLite paths and S3 credentials/errors must never reach HTTP or logs. The one exception is
-      // the fixed text that tells the operator the immutable open refused a CPAMP that is not quiet.
+      // SQLite paths and S3 credentials/errors must never reach HTTP or logs. The exceptions are
+      // fixed text: the backup's own reasons, and the refusal to open a CPAMP that is not quiet.
       if (!signal.aborted)
         report.error =
-          error instanceof Error && error.message === CPAMP_SOURCE_NOT_QUIET
-            ? CPAMP_SOURCE_NOT_QUIET
+          error instanceof BackupError ||
+          (error instanceof Error && error.message === CPAMP_SOURCE_NOT_QUIET)
+            ? error.message
             : 'Usage bulk job failed; check job configuration and source';
     } finally {
       // Later governed chunks (rollup backfill, the next job) must not change a finished report.
@@ -334,14 +365,8 @@ export class UsageBulkJobs {
         await this.scheduleChunk(kind, () => {
           if (signal.aborted && report.state !== 'failed') report.state = 'cancelled';
           const finishedAtMs = Date.now();
-          if (report.state === 'succeeded' || report.state === 'failed') {
-            const outcome = {
-              ...this.outcomes.get(kind)!,
-              [report.state === 'succeeded' ? 'lastSuccessAtMs' : 'lastFailureAtMs']: finishedAtMs,
-            };
-            this.store.setMeta(outcomeKey(kind), JSON.stringify(outcome));
-            this.outcomes.set(kind, outcome);
-          }
+          if (report.state === 'succeeded' || report.state === 'failed')
+            this.saveOutcome(kind, report.state === 'succeeded', finishedAtMs, report.error);
           report.finishedAtMs = finishedAtMs;
         });
       } catch {

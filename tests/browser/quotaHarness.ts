@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import { expect, type Page } from '@playwright/test';
+import type { BackupHealth } from '../../src/domain/backupHealth';
 import type { PoolDashboard, PoolPoint, QuotaPool } from '../../src/domain/quotaPool/types';
 
 export const origin = `http://127.0.0.1:${Number(process.env.PROX_UI_PORT ?? 15173)}`;
@@ -390,7 +391,7 @@ export function buildFixtureDashboard(includeExtraProviders = false): PoolDashbo
   };
 }
 
-export async function openQuota(page: Page, dashboard: PoolDashboard) {
+export async function openQuota(page: Page, dashboard: PoolDashboard, backups?: BackupHealth) {
   await page.clock.setFixedTime(new Date(NOW));
   await page.routeWebSocket('**/*', (socket) => socket.close());
   await page.route('**/*', async (route) => {
@@ -404,6 +405,8 @@ export async function openQuota(page: Page, dashboard: PoolDashboard) {
     if (req.method() === 'GET') {
       if (path === '/config') return reply(config);
       if (path.startsWith('/prox/pools')) return reply(dashboard);
+      if (path === '/prox/backups')
+        return backups ? reply(backups) : reply({ error: 'Not found' }, 404);
       if (path === '/prox/inventory')
         return reply({ version: 'a'.repeat(16), syncedAtMs: 0, sources: [] });
       if (path === '/auth-files' || path === '/credentials') return reply({ files: [] });

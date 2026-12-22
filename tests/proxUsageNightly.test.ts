@@ -1,7 +1,7 @@
 import { afterEach, expect, test } from 'bun:test';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { runNightly } from '../scripts/usage-nightly';
+import { restoreVerdict, runNightly, type RestoreCheckResult } from '../scripts/usage-nightly';
 import { quietGate } from './helpers/usageParity';
 import { generateParityEvidence } from './helpers/usageParityEvidence';
 import { Socket, connect, createConnection } from 'node:net';
@@ -49,6 +49,9 @@ function fixture(
     busyError?: string;
     // Advance the clock by this much as the third gated call (the first retry) waits.
     stall?: number;
+    // The failed job's reason, and what the restore check after the backup finds.
+    jobError?: string;
+    restore?: RestoreCheckResult;
   } = {}
 ) {
   const root = mkdtempSync('/dev/shm/prox-nightly-test-');
@@ -61,6 +64,7 @@ function fixture(
   let busy = 0;
   const submits: number[] = [];
   const calls: string[] = [];
+  const outcomes: unknown[] = [];
   const tokens: string[] = [];
   let job: {
     id: number;
@@ -69,6 +73,7 @@ function fixture(
     startedAtMs: number;
     clientToken?: string;
     finishedAtMs: number | null;
+    error?: string;
   } | null = null;
   let polls = 0;
   let statusReads = 0;
@@ -86,6 +91,10 @@ function fixture(
         expect(await request.json()).toEqual({ jobId: job?.id, clientToken: job?.clientToken });
         calls.push('cancel');
         return Response.json({ job });
+      }
+      if (path === '/v1/jobs/outcome') {
+        outcomes.push(await request.json());
+        return Response.json({ recorded: true });
       }
       if (request.method === 'POST') {
         const { kind, clientToken } = (await request.json()) as {
@@ -118,6 +127,7 @@ function fixture(
         polls++;
         if (job) {
           job.state = options.fail === job.kind ? 'failed' : 'succeeded';
+          if (job.state === 'failed') job.error = options.jobError;
           job.finishedAtMs = options.unfinishedSuccess && polls === 1 ? null : now;
         }
       }
@@ -156,6 +166,12 @@ function fixture(
           calls.push('parity');
           return options.parityExit ?? 0;
         },
+        ...(options.restore && {
+          restoreCheck: async () => {
+            calls.push('restore-check');
+            return options.restore!;
+          },
+        }),
       }
     );
   return {
@@ -163,6 +179,7 @@ function fixture(
     calls,
     tokens,
     submits,
+    outcomes,
     cpamp,
     statusReads: () => statusReads,
     elapsed: () => now - start,
@@ -212,6 +229,56 @@ test('any failed job stops the chain before later jobs or parity', async () => {
     if (fail === 'prune') expect(f.calls).not.toContain('start-reconcile');
     if (fail !== 'backup') expect(f.calls).not.toContain('start-backup');
   }
+});
+test('a failed job reports its own reason, but only in plain text', async () => {
+  const named = fixture({ fail: 'backup', backup: true, jobError: 'Usage backup upload stalled' });
+  expect(await named.run()).toMatchObject({
+    status: 'failed',
+    failed: { kind: 'backup', reason: 'Usage backup upload stalled' },
+    error: 'Nightly backup failed: Usage backup upload stalled',
+  });
+  const unsafe = fixture({ fail: 'backup', backup: true, jobError: 'PUT http://x/?sig=SECRET' });
+  const report = await unsafe.run();
+  expect(report.failed).toBeUndefined();
+  expect(JSON.stringify(report)).not.toContain('SECRET');
+});
+test('a completed backup is restored and its result recorded; a failed restore fails the night', async () => {
+  const good = fixture({ backup: true, restore: { ok: true } });
+  expect(await good.run()).toMatchObject({ status: 'succeeded', restoreCheck: { ok: true } });
+  expect(good.calls.slice(-3)).toEqual(['poll-backup', 'restore-check', 'parity']);
+  expect(good.outcomes).toEqual([{ check: 'restore-check', ok: true }]);
+
+  const bad = fixture({ backup: true, restore: { ok: false, error: 'integrity_check failed' } });
+  expect(await bad.run()).toMatchObject({
+    status: 'failed',
+    backup: 'completed',
+    error: 'Nightly restore check failed: integrity_check failed',
+  });
+  expect(bad.calls).not.toContain('parity');
+  expect(bad.outcomes).toEqual([
+    { check: 'restore-check', ok: false, error: 'integrity_check failed' },
+  ]);
+
+  const skipped = fixture({ restore: { ok: true } });
+  await skipped.run();
+  const failed = fixture({ backup: true, fail: 'backup', restore: { ok: true } });
+  await failed.run();
+  for (const f of [skipped, failed]) {
+    expect(f.calls).not.toContain('restore-check');
+    expect(f.outcomes).toEqual([]);
+  }
+});
+test('the restore verdict passes on only plain text', () => {
+  expect(restoreVerdict('{"ok":true,"failures":[]}')).toEqual({ ok: true });
+  expect(restoreVerdict('{"ok":false,"failures":["integrity_check failed","x"]}')).toEqual({
+    ok: false,
+    error: 'integrity_check failed',
+  });
+  expect(restoreVerdict('{"ok":false,"error":"No backup found under usage/daily/"}').ok).toBe(
+    false
+  );
+  expect(restoreVerdict('{"ok":false,"error":"http://k:s@host/"}')).toEqual({ ok: false });
+  expect(restoreVerdict('')).toEqual({ ok: false, error: 'Restore check gave no verdict' });
 });
 test('delayed starts in forbidden windows or after noon admit no jobs', async () => {
   for (const [hour, minute] of [
@@ -606,7 +673,12 @@ test('a retired CPAMP still runs the backup when it is enabled, and failures sti
   });
 });
 test('only an explicit true retires CPAMP; an old server without the field runs the guard', async () => {
-  for (const status of [{}, { cpamp_retired: false }, { cpamp_retired: 'true' }, { cpamp_retired: 1 }]) {
+  for (const status of [
+    {},
+    { cpamp_retired: false },
+    { cpamp_retired: 'true' },
+    { cpamp_retired: 1 },
+  ]) {
     const f = fixture({ status });
     expect(await f.run()).toMatchObject({
       status: 'succeeded',

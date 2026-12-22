@@ -5,7 +5,9 @@ import type {
   BulkJobConfig,
   ExporterConfig,
   BulkJobKind,
+  BulkJobHealth,
   BulkJobReport,
+  ReportedCheck,
   CollectorWriter,
   IngestGap,
   UsagePayload,
@@ -149,6 +151,12 @@ export class UsageWriter implements CollectorWriter {
   }
   async jobReport(): Promise<BulkJobReport | null> {
     return (await this.send({ kind: 'job-status', body: null }, 0, false)).job ?? null;
+  }
+  async jobOutcomes(): Promise<BulkJobHealth | null> {
+    return (await this.send({ kind: 'job-status', body: null }, 0, false)).outcomes ?? null;
+  }
+  async recordOutcome(check: ReportedCheck, ok: boolean, error?: string): Promise<void> {
+    await this.send({ kind: 'outcome', body: { check, ok, error } }, 0, false);
   }
 
   async flush(): Promise<void> {

@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import type { Locator, Page } from '@playwright/test';
 import { expect, test } from './credentialFlowHarness';
 
-test.describe.configure({ timeout: 150_000 });
+test.describe.configure({ timeout: 60_000 });
 
 // Set PROX_EVIDENCE_DIR to keep the screenshots; a plain run only asserts.
 const shoot = async (page: Page, name: string, focus?: Locator) => {
@@ -68,6 +68,8 @@ test('a Fable reset claimed on Auth Files shows on Quota and Quota Management wi
   await shoot(page, '3-quota-management-before-claim', claudePool(page));
 
   // Claim it on Auth Files (the fake hub spends it and refills carol's windows).
+  const refreshes = () => flow.proxRequests.filter((request) => request === 'POST refresh').length;
+  const refreshesBeforeClaim = refreshes();
   await goto(page, '/auth-files');
   await card.getByRole('button', { name: /^Use reset/ }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Use Fable reset' }).click();
@@ -87,7 +89,7 @@ test('a Fable reset claimed on Auth Files shows on Quota and Quota Management wi
 
   // The claim told prox-history to re-read carol (one targeted refresh), and Quota Management
   // shows that new reading: no resets held, her week refilled.
-  expect(flow.proxRequests.filter((request) => request === 'POST refresh')).toHaveLength(1);
+  expect(refreshes()).toBe(refreshesBeforeClaim + 1);
   await goto(page, '/quota');
   await expect(claudePool(page).locator('details').first()).toBeVisible();
   await expect(claudePool(page).locator('summary', { hasText: '1 usable' })).toHaveCount(0);

@@ -111,10 +111,11 @@ describe('usage restore check', () => {
     f.insert(500, 7); // The writer carried on after the snapshot.
     await f.backup(16);
     f.insert(600, 5);
+    f.objects.set('usage/daily/quota-20261117.sqlite', new Uint8Array(16));
     const verdict = await f.check();
     expect(verdict.failures).toEqual([]);
     expect(verdict.ok).toBe(true);
-    // Newest daily object, not an older one.
+    // Newest daily object, not an older one, nor the quota history stored beside it.
     expect(verdict.key).toBe('usage/daily/usage-20261116.sqlite');
     expect(verdict.integrity).toBe('ok');
     expect(verdict.opens).toBe(true);

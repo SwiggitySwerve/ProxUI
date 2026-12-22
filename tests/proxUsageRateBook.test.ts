@@ -37,11 +37,23 @@ test('deployed book validates and no model is left pending D5', () => {
 
 test('claude-fable-5-2 is priced at the published rates, including fast mode', () => {
   // Anthropic: $8 in, $10 5m write, $0.20 read, $40 out; fast mode $16/$80, cache multipliers on top.
-  expect(million('claude-fable-5-2')).toMatchObject({ usd: 8 + 0.2 + 10 + 40, status: 'estimated' });
+  expect(million('claude-fable-5-2')).toMatchObject({
+    usd: 8 + 0.2 + 10 + 40,
+    status: 'estimated',
+  });
   expect(million('claude-fable-5-2', 'priority')).toMatchObject({
     usd: 16 + 0.4 + 20 + 80,
     status: 'estimated',
   });
+});
+
+test('the December Claude models are priced at the published rates', () => {
+  // Anthropic: in, cache read, 5m cache write, out per million; fast mode doubles them.
+  expect(million('claude-opus-5-6')).toMatchObject({ usd: 4 + 0.2 + 5 + 20, status: 'estimated' });
+  expect(million('claude-opus-5-6', 'priority')).toMatchObject({ usd: 8 + 0.4 + 10 + 40 });
+  expect(million('claude-sonnet-5-6').usd).toBeCloseTo(2 + 0.1 + 2.5 + 10, 9);
+  expect(million('claude-mythos-5-2')).toMatchObject({ usd: 8 + 0.2 + 10 + 40 });
+  expect(million('claude-mythos-5-2', 'priority')).toMatchObject({ usd: 16 + 0.4 + 20 + 80 });
 });
 
 test('gpt-6.1-terra is priced at the published rates, including long context and Fast', () => {

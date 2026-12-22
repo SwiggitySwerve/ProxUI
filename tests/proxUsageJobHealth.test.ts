@@ -6,7 +6,9 @@ import { UsageStore } from '../server/usage/store';
 import { createUsageStatusHandler } from '../server/usage/status';
 import {
   BULK_JOB_KINDS,
+  REPORTED_CHECKS,
   type BulkJobConfig,
+  type BulkJobHealth,
   type BulkJobKind,
 } from '../server/usage/writerProtocol';
 import { createCpamp } from './fixtures/cpampUsage';
@@ -98,13 +100,13 @@ async function finished(writer: UsageWriter) {
   throw new Error('Timed out waiting for terminal job');
 }
 
-const emptyHealth = (): Record<
-  BulkJobKind,
-  { last_success_seconds: number | null; last_failure_seconds: number | null }
-> =>
+const emptyHealth = () =>
   Object.fromEntries(
-    BULK_JOB_KINDS.map((kind) => [kind, { last_success_seconds: null, last_failure_seconds: null }])
-  );
+    [...BULK_JOB_KINDS, ...REPORTED_CHECKS].map((kind) => [
+      kind,
+      { last_success_seconds: null, last_failure_seconds: null, last_error: null },
+    ])
+  ) as BulkJobHealth;
 
 test('all bulk kinds persist success and failure timestamps across writer restarts', async () => {
   const f = await fixture();
@@ -122,6 +124,7 @@ test('all bulk kinds persist success and failure timestamps across writer restar
     const report = await finished(f.writer);
     expect(report.state).toBe('failed');
     expected[kind].last_failure_seconds = report.finishedAtMs! / 1000;
+    expected[kind].last_error = report.error!;
   }
   expect((await f.writer.exporterSnapshot()).jobs).toEqual(expected);
   await f.restart();
@@ -156,6 +159,50 @@ test('cancelled jobs preserve both previous outcomes and never-run nulls after r
   }
   await f.restart();
   expect((await f.writer.exporterSnapshot()).jobs).toEqual(before);
+});
+
+test('a reported restore check is stored like a job outcome, and only in plain text', async () => {
+  const f = await fixture();
+  const keyFile = join(f.root, 'key');
+  writeFileSync(keyFile, 'synthetic-key');
+  const handler = createUsageStatusHandler({
+    keyFile,
+    sources: () => [],
+    writer: () => f.writer.status,
+    healthy: () => true,
+    jobs: f.writer,
+  });
+  const post = (body: object, key = 'synthetic-key') =>
+    handler(
+      new Request('http://127.0.0.1/v1/jobs/outcome', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${key}` },
+        body: JSON.stringify(body),
+      })
+    ).then((response) => response.status);
+  expect(await post({ check: 'restore-check', ok: true }, 'wrong')).toBe(401);
+  for (const body of [
+    { check: 'backup', ok: true },
+    { check: 'restore-check' },
+    { check: 'restore-check', ok: false, error: 'https://KEY:SECRET@example.test/x' },
+    { check: 'restore-check', ok: true, extra: 1 },
+  ])
+    expect(await post(body)).toBe(400);
+  expect((await f.writer.jobOutcomes())?.['restore-check']).toEqual({
+    last_success_seconds: null,
+    last_failure_seconds: null,
+    last_error: null,
+  });
+  expect(await post({ check: 'restore-check', ok: true })).toBe(200);
+  expect(await post({ check: 'restore-check', ok: false, error: 'integrity_check failed' })).toBe(
+    200
+  );
+  await f.restart();
+  expect((await f.writer.jobOutcomes())?.['restore-check']).toEqual({
+    last_success_seconds: expect.any(Number),
+    last_failure_seconds: expect.any(Number),
+    last_error: 'integrity_check failed',
+  });
 });
 
 test('exporter HTTP JSON adds all job kinds while retaining its version-1 shape', async () => {

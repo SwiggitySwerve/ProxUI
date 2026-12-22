@@ -6,8 +6,12 @@ import {
   isBulkJobKind,
   bulkJobFailureMessage,
   isBulkJobClientToken,
+  isOutcomeError,
+  isReportedCheck,
+  type BulkJobHealth,
   type BulkJobKind,
   type BulkJobReport,
+  type ReportedCheck,
   type WriterStatus,
 } from './writerProtocol';
 
@@ -15,6 +19,8 @@ interface JobControls {
   startJob(kind: BulkJobKind, clientToken?: string): Promise<BulkJobReport>;
   cancelJob(jobId: number, clientToken?: string): Promise<BulkJobReport>;
   jobReport(): Promise<BulkJobReport | null>;
+  jobOutcomes?(): Promise<BulkJobHealth | null>;
+  recordOutcome?(check: ReportedCheck, ok: boolean, error?: string): Promise<void>;
 }
 
 /** Admin commands are small objects; bound streamed bodies too, regardless of Content-Length. */
@@ -72,7 +78,11 @@ export function createUsageStatusHandler(options: {
       if (request.method !== 'GET') return json({ error: 'Method not allowed' }, 405);
       return json({ ok: options.healthy() }, options.healthy() ? 200 : 503);
     }
-    if (!['/v1/status', '/v1/jobs', '/v1/jobs/cancel', '/v1/exporter'].includes(path)) {
+    if (
+      !['/v1/status', '/v1/jobs', '/v1/jobs/cancel', '/v1/jobs/outcome', '/v1/exporter'].includes(
+        path
+      )
+    ) {
       return json({ error: 'Not found' }, 404);
     }
     try {
@@ -120,10 +130,11 @@ export function createUsageStatusHandler(options: {
         return json({ error: 'Usage exporter unavailable' }, 503);
       }
     }
-    if (request.method === 'GET' && path !== '/v1/jobs/cancel') {
+    if (request.method === 'GET' && (path === '/v1/jobs' || path === '/v1/status')) {
       try {
         const job = (await options.jobs?.jobReport()) ?? null;
-        if (path === '/v1/jobs') return json({ job });
+        if (path === '/v1/jobs')
+          return json({ job, outcomes: (await options.jobs?.jobOutcomes?.()) ?? null });
         const { rollup, ...writer } = options.writer();
         return json({
           cpamp_retired,
@@ -143,6 +154,19 @@ export function createUsageStatusHandler(options: {
     let body: Record<string, unknown>;
     try {
       body = await command(request);
+      if (path === '/v1/jobs/outcome') {
+        const { check, ok, error, ...rest } = body;
+        if (
+          Object.keys(rest).length ||
+          !isReportedCheck(check) ||
+          typeof ok !== 'boolean' ||
+          (error !== undefined && !isOutcomeError(error)) ||
+          !options.jobs.recordOutcome
+        )
+          throw new Error('Invalid outcome');
+        await options.jobs.recordOutcome(check, ok, error);
+        return json({ recorded: true });
+      }
       const field = path === '/v1/jobs' ? 'kind' : 'jobId';
       if (Object.keys(body).some((key) => key !== field && key !== 'clientToken'))
         throw new Error('Unknown command fields');

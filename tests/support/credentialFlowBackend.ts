@@ -11,6 +11,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHandler } from '../../server/app';
+import { ResetClaims } from '../../server/quota/claims';
 import { QuotaCollector } from '../../server/quota/collector';
 import { QuotaStore } from '../../server/quota/store';
 import type { DeploymentSource } from '../../src/domain/providerSources/types';
@@ -200,7 +201,13 @@ const collector = new QuotaCollector(store, {
 const history = Bun.serve({
   hostname: '127.0.0.1',
   port: 0,
-  fetch: createHandler({ store, collector, keyFile, now }),
+  fetch: createHandler({
+    store,
+    collector,
+    keyFile,
+    now,
+    claims: new ResetClaims({ store, collector, now }),
+  }),
 });
 
 const json = (value: unknown, status = 200) => Response.json(value, { status });
