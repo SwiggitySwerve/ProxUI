@@ -88,7 +88,7 @@ test('Timeline reads every lane at one moment, by pointer and keyboard, clear of
 test('no layout overflows sideways at phone, laptop or desktop width', async ({ page }) => {
   await openQuota(page, buildFixtureDashboard(true));
   await dismissToasts(page);
-  for (const width of [390, 700, 900, 1100, 1440]) {
+  for (const width of [390, 700, 900, 1100, 1440, 2240]) {
     await page.setViewportSize({ width, height: 900 });
     for (const [name, layout] of LAYOUTS) {
       await layoutButton(page, name).click();
@@ -113,6 +113,29 @@ test('no layout overflows sideways at phone, laptop or desktop width', async ({ 
           .map((element) => element.textContent);
       });
       expect(cut, `${layout} summary at ${width}px`).toEqual([]);
+      // Labels are sized by estimate before they are drawn, so check the drawn ones stay apart.
+      const touching = await page.evaluate(() =>
+        [...document.querySelectorAll('section[aria-label="What happens next"] ol')].flatMap(
+          (list) => {
+            const boxes = [...list.children]
+              .map((label) => ({ label, box: label.getBoundingClientRect() }))
+              .filter(({ box }) => box.width > 1);
+            return boxes.flatMap(({ label, box }, index) =>
+              boxes
+                .slice(index + 1)
+                .filter(
+                  ({ box: other }) =>
+                    box.left < other.right - 1 &&
+                    other.left < box.right - 1 &&
+                    box.top < other.bottom - 1 &&
+                    other.top < box.bottom - 1
+                )
+                .map((other) => `${label.textContent} / ${other.label.textContent}`)
+            );
+          }
+        )
+      );
+      expect(touching, `${layout} labels at ${width}px`).toEqual([]);
       await page.locator('article summary').first().click();
     }
   }
@@ -136,4 +159,46 @@ test('the outlined refresh pill stays in reach on phones while the page scrolls'
   }
   await pill.locator('.language-menu button').first().click();
   await expect(page.locator('.language-menu-popover')).toBeInViewport({ ratio: 1 });
+});
+
+test('nothing opens by itself, and what the reader opened stays open while they are on the page', async ({
+  page,
+}) => {
+  await openQuota(page, buildFixtureDashboard());
+  await dismissToasts(page);
+  const toggles = page.locator('h2 button[aria-expanded]');
+  await expect(toggles).toHaveCount(4);
+  const expanded = page.locator('h2 button[aria-expanded="true"]');
+  await expect(expanded).toHaveCount(0);
+  await expect(page.locator('details[open]')).toHaveCount(0);
+
+  await toggles.nth(0).click();
+  await toggles.nth(1).click();
+  await page.locator('article details > summary').first().click();
+  await page.locator('footer details > summary').click();
+  const kept = async () => {
+    await expect(expanded).toHaveCount(2);
+    await expect(page.locator('article details[open]')).toHaveCount(1);
+    await expect(page.locator('footer details[open]')).toHaveCount(1);
+  };
+  await kept();
+
+  // Each of these reads new data or draws the pools again.
+  await layoutButton(page, '5-hour').click();
+  await kept();
+  await layoutButton(page, 'Weekly').click();
+  await page.getByRole('checkbox', { name: 'Show emails' }).check();
+  await kept();
+  await layoutButton(page, 'Next day').click();
+  await kept();
+  await layoutButton(page, 'Side by side').click();
+  await expect(page.locator('article details[open]')).toHaveCount(1);
+  await layoutButton(page, 'Overview').click();
+  await kept();
+  const providers = page.getByRole('group', { name: 'Providers' }).getByRole('button');
+  await providers.last().click();
+  await expect(page.locator('article')).toHaveCount(1);
+  await expect(expanded).toHaveCount(0);
+  await providers.first().click();
+  await kept();
 });

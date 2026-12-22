@@ -3050,7 +3050,6 @@
     "brief_lasts": "{{date}} 之前沒有額度池會耗盡。",
     "brief_unknown": "尚無預測。",
     "coming_up": "即將發生",
-    "coming_up_empty": "此範圍內沒有排定的事件。",
     "event_runs_out": "耗盡",
     "event_gap": "中斷 {{duration}}",
     "event_resets": "重設",
@@ -3081,20 +3080,12 @@
     "brief_resets_late": "在此之前沒有重設。",
     "brief_method": "計入重設時，各提供商只消耗自己的額度，因此可能有的已耗盡，其他仍有點數。",
     "runs_out_no_resets": "不計重設的耗盡時間",
-    "runs_out_with_resets": "計入重設的耗盡時間",
-    "outlook_in": "{{duration}} 後",
     "outlook_in_gap": "{{duration}} 後，隨後 {{gap}} 無額度",
     "outlook_in_open": "{{duration}} 後，此範圍內沒有重設",
     "outlook_lasts": "可用到 {{date}} 之後",
     "by_provider": "按提供商",
     "reset_points": "重設時點數",
-    "reset_step": "{{before}} → {{after}} 點",
-    "brief_basis": {
-      "same": "按最近 {{hours}} 小時的速率。",
-      "half": "按最近 {{hours}} 小時速率的一半。",
-      "double": "按最近 {{hours}} 小時速率的兩倍。",
-      "idle": "假設沒有任何使用。"
-    }
+    "reset_step": "{{before}} → {{after}} 點"
   },
   "provider_sources": {
     "discovery_error": "無法取得代理執行個體清單。請重新載入以重試。",

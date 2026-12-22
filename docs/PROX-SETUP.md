@@ -64,10 +64,10 @@ the proxy management-key check. Never add management keys to Git or the bundle.
 
 After Authentik sign-in, use the existing proxy management key at the UI's login:
 
-| API address in the login form | Existing backend |
-| --- | --- |
+| API address in the login form                                      | Existing backend     |
+| ------------------------------------------------------------------ | -------------------- |
 | `https://prox.swervelab.xyz` or `https://prox.swervelab.xyz/codex` | GPT/Codex, port 8317 |
-| `https://prox.swervelab.xyz/claude` | Claude, port 8319 |
+| `https://prox.swervelab.xyz/claude`                                | Claude, port 8319    |
 
 There is no ProxD Gemini / Antigravity hub. The ProxD Gemini hub (port 8321) was taken
 down for good on 2026-11-23: Google suspended the account for a Terms of Service
@@ -95,6 +95,7 @@ bucket that omits `remaining_fraction` is exhausted: `agy` drops the field when 
 
 When the circuit breaker trips, `prox-agy-recover.path` (`PathChanged=`) immediately runs
 `deploy/prox-agy-recover.sh`, and `prox-agy-recover.timer` runs every 10 minutes:
+
 - Every trip category (`transient` timeouts and network errors, and `hard_stop` 403/TOS/auth
   errors, email in output, non-zero turns or failed validation) waits one hour, emitting
   `recovery_check_deferred`, then runs one bounded recovery probe. So while tripped, `agy`
@@ -146,10 +147,12 @@ not added until an account-identity and combination policy can prove that sum
 valid. An external, standalone management connection remains a single source.
 
 The page draws the same pools three ways: **Overview** (the default: how long all usage
-lasts with and without resets, each provider's own forecast beside it, what happens next, and one
-table), **Timeline** (every pool and account on one time axis)
+lasts with and without resets, then a line per provider, each drawn on one scale of the week ahead,
+and one table), **Timeline** (every pool and account on one time axis)
 and **Side by side** (a column per pool). `?layout=timeline` or `?layout=columns` in
 the address opens a layout directly; without it the browser opens the one it used last.
+Charts and account rows start closed. What the reader opens, searches or sorts stays that way
+until they leave the page, whatever window, date, layout or provider they switch to.
 
 Deployment plugin embedding is explicitly unsupported until nested asset/request
 routing is verified; standalone external plugin-resource behavior is preserved.
@@ -271,6 +274,7 @@ reviewer's original reproducer now returns HTTP 200.
 Remote CI was unavailable for the setup merge; these verification results are
 local checks. Inference and CPA-Manager-Plus container start timestamps remain
 unchanged from before the ProxUI work.
+
 # Analytics
 
 The Observe sidebar's **Analytics** page reads retained request events from
@@ -314,14 +318,17 @@ coverage of every inbound request: old missing-usage records, pre-admission fail
 and queue/process losses cannot be reconstructed. Timing methods are displayed;
 full-duration output rate must not be presented as pure generation speed.
 
-
 ## Name an API key for usage metrics
 
 Client names now belong to prox-usage's private local file; CPAMP's UI is not
 needed. Edit `~/.config/prox-usage/client-aliases.json` with mode `0600`:
 
 ```json
-{"client_alias":[{"api_key_hash":"<64 lowercase SHA-256 hex characters>","alias":"Work laptop"}]}
+{
+  "client_alias": [
+    { "api_key_hash": "<64 lowercase SHA-256 hex characters>", "alias": "Work laptop" }
+  ]
+}
 ```
 
 The P4 export produces this format as `<book.json>.client-aliases.json`; copy it
@@ -350,7 +357,6 @@ billing-only policies affect costs. Apply the Sonnet 5.5 cache-read correction a
 this identity change; any later price decrease needs a new source identity.
 Importing history after the swap would appear as a huge increase. Rolling back
 resumes old counters and can double-count traffic already counted by the new ones.
-
 
 ## Nightly usage maintenance (operator enablement only)
 
@@ -417,11 +423,11 @@ from and `instances.json` (`{"instances": [{id, provider, base_url, management_p
 label?, auth_scope?}]}`; a bare array is accepted too), and writes three files into
 `~/.local/share/prox/sources/`:
 
-| File | Mode | Read by |
-| --- | --- | --- |
+| File                      | Mode | Read by                               |
+| ------------------------- | ---- | ------------------------------------- |
 | `effective-manifest.json` | 0600 | prox-history (`PROX_SOURCE_MANIFEST`) |
-| `provider-routes.conf` | 0644 | Nginx in the prox container |
-| `sources.json` | 0644 | the browser, as `/prox/sources.json` |
+| `provider-routes.conf`    | 0644 | Nginx in the prox container           |
+| `sources.json`            | 0644 | the browser, as `/prox/sources.json`  |
 
 Admission rules:
 

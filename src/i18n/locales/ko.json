@@ -3024,7 +3024,6 @@
     "brief_lasts": "{{date}} 이전에 소진되는 풀이 없습니다.",
     "brief_unknown": "아직 예측이 없습니다.",
     "coming_up": "예정",
-    "coming_up_empty": "이 범위에 예정된 항목이 없습니다.",
     "event_runs_out": "소진",
     "event_gap": "{{duration}} 공백",
     "event_resets": "초기화",
@@ -3055,20 +3054,12 @@
     "brief_resets_late": "그 전에 초기화가 없습니다.",
     "brief_method": "초기화를 포함할 때 각 제공자는 자신의 할당량만 사용하므로, 한 곳이 소진되어도 다른 곳에는 포인트가 남을 수 있습니다.",
     "runs_out_no_resets": "초기화가 없을 때 소진 시점",
-    "runs_out_with_resets": "초기화 포함 소진 시점",
-    "outlook_in": "{{duration}} 후",
     "outlook_in_gap": "{{duration}} 후, 이후 {{gap}} 동안 없음",
     "outlook_in_open": "{{duration}} 후, 이 범위에 예정된 초기화 없음",
     "outlook_lasts": "{{date}} 이후까지 유지",
     "by_provider": "제공자별",
     "reset_points": "초기화 시 포인트",
-    "reset_step": "{{before}} → {{after}}포인트",
-    "brief_basis": {
-      "same": "최근 {{hours}}시간 속도 기준.",
-      "half": "최근 {{hours}}시간 속도의 절반 기준.",
-      "double": "최근 {{hours}}시간 속도의 두 배 기준.",
-      "idle": "사용하지 않는 경우."
-    }
+    "reset_step": "{{before}} → {{after}}포인트"
   },
   "provider_sources": {
     "discovery_error": "소스 목록을 불러올 수 없습니다. 새로고침하여 다시 시도하세요.",

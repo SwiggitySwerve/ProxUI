@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { PoolAccount, QuotaPool } from '@/domain/quotaPool/types';
 import { sortAccounts, type AccountSort } from './model/accountOrder';
+import { usePoolMemory } from './pageMemory';
+import { poolKey } from './poolOrder';
 import { isLowQuota } from './presentation';
 
 /** Rosters longer than this get a search box and a sort, so one account can be found. */
@@ -13,11 +15,7 @@ const hasLowLimit = (account: PoolAccount) =>
 
 /** A pool's accounts as listed: searched, sorted, filtered and paged, with the rows left open. */
 export function usePoolRoster(pool: QuotaPool, reveal: boolean, locale: string) {
-  const [query, setQuery] = useState('');
-  const [sort, setSort] = useState<AccountSort>('name');
-  const [filter, setFilter] = useState<'low' | 'affected' | null>(null);
-  const [showAll, setShowAll] = useState(false);
-  const [openIds, setOpenIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [{ query, sort, filter, showAll, openIds }, change] = usePoolMemory(poolKey(pool));
   // Bumped by the notice's action; the effect then brings the first affected row into focus.
   const [focusRequest, setFocusRequest] = useState(0);
   const listRef = useRef<HTMLElement>(null);
@@ -56,11 +54,11 @@ export function usePoolRoster(pool: QuotaPool, reveal: boolean, locale: string) 
     nameOf,
     controls: pool.accounts.length > CONTROLS_MIN,
     query,
-    setQuery,
+    setQuery: (next: string) => change(() => ({ query: next })),
     sort,
-    setSort,
+    setSort: (next: AccountSort) => change(() => ({ sort: next })),
     filter,
-    setFilter,
+    setFilter: (next: typeof filter) => change(() => ({ filter: next })),
     filtered: Boolean(term || filter),
     affected,
     /** Counted within the search, so the chip's number is what the filter will show. */
@@ -68,21 +66,19 @@ export function usePoolRoster(pool: QuotaPool, reveal: boolean, locale: string) 
     total: pool.accounts.length,
     listed,
     shown: showAll ? listed : listed.slice(0, PAGE),
-    showAll: () => setShowAll(true),
+    showAll: () => change(() => ({ showAll: true })),
     showAffected: () => {
-      setFilter('affected');
-      setQuery('');
-      setShowAll(false);
+      change(() => ({ filter: 'affected', query: '', showAll: false }));
       setFocusRequest((value) => value + 1);
     },
     isOpen: (id: string) => openIds.has(id),
     setOpen: (id: string, open: boolean) =>
-      setOpenIds((current) => {
-        if (current.has(id) === open) return current;
-        const next = new Set(current);
+      change((current) => {
+        if (current.openIds.has(id) === open) return {};
+        const next = new Set(current.openIds);
         if (open) next.add(id);
         else next.delete(id);
-        return next;
+        return { openIds: next };
       }),
   };
   return [roster, listRef] as const;

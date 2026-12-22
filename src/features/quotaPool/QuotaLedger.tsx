@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { IconChevronDown, IconFilterAll } from '@/components/ui/icons';
 import type { PoolDashboard } from '@/domain/quotaPool/types';
 import type { ChartMode } from './chartGeometry';
@@ -7,6 +7,7 @@ import { CombinedLanesChart } from './CombinedLanesChart';
 import { Cell, QuotaMeter } from './LimitValue';
 import { outlook } from './model/outlook';
 import type { PoolTotalFacts } from './model/poolTotal';
+import { usePoolMemory } from './pageMemory';
 import { TotalValue } from './PoolTotal';
 import { ResetPoints } from './ResetPoints';
 import { useQuotaFormat } from './useQuotaFormat';
@@ -46,16 +47,14 @@ export function AllPoolsRow({
   dashboard,
   mode,
   savedData,
-  defaultOpen = false,
 }: {
   facts: PoolTotalFacts;
   dashboard: PoolDashboard;
   mode: ChartMode;
   savedData: boolean;
-  defaultOpen?: boolean;
 }) {
   const { t, number, moment, day } = useQuotaFormat();
-  const [open, setOpen] = useState(defaultOpen);
+  const [{ chartOpen: open }, change] = usePoolMemory('all');
   const series = facts.total?.series;
   const remaining = series?.remainingPoints ?? null;
   const ahead = series && series.projected.length > 0 ? outlook(series, dashboard.nowMs) : null;
@@ -79,7 +78,7 @@ export function AllPoolsRow({
               className={v.poolToggle}
               aria-expanded={open}
               aria-controls="pool-all-chart"
-              onClick={() => setOpen((value) => !value)}
+              onClick={() => change((current) => ({ chartOpen: !current.chartOpen }))}
             >
               <IconFilterAll size={18} aria-hidden="true" />
               <span className={v.poolName}>{t('quota_pool.all')}</span>

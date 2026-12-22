@@ -21,6 +21,7 @@ import { useHeaderRefresh, useReportHeaderRefreshBusy } from '@/hooks/useHeaderR
 import { usePoolDashboard } from './usePoolDashboard';
 import { useServerAccountsPoller } from './useServerQuota';
 import { QuotaViews } from './QuotaViews';
+import { PageMemoryContext, useNewPageMemory } from './pageMemory';
 import { orderPools, usePoolOrder } from './poolOrder';
 import { useQuotaLayout } from './quotaLayout';
 import { PoolProviderMark } from './PoolProviderMark';
@@ -60,6 +61,8 @@ const PLAN_WEIGHTS = [
 
 export function QuotaPoolPage() {
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const memory = useNewPageMemory();
   const optionsToggleRef = useRef<HTMLButtonElement>(null);
   const optionsRef = useRef<HTMLDivElement>(null);
   const todayPressedRef = useRef(false);
@@ -609,18 +612,20 @@ export function QuotaPoolPage() {
       )}
       <div className={styles.pools} aria-busy={state.loading}>
         {data && shownPools.length > 0 && (
-          <QuotaViews
-            layout={layout}
-            pools={shownPools}
-            dashboard={data}
-            provider={activeProvider}
-            mode={mode}
-            reveal={query.reveal}
-            savedData={state.error || state.refreshError}
-            onRefresh={refreshPool}
-            onRefreshAll={() => void refresh()}
-            onReorder={activeProvider === 'all' ? setOrder : undefined}
-          />
+          <PageMemoryContext value={memory}>
+            <QuotaViews
+              layout={layout}
+              pools={shownPools}
+              dashboard={data}
+              provider={activeProvider}
+              mode={mode}
+              reveal={query.reveal}
+              savedData={state.error || state.refreshError}
+              onRefresh={refreshPool}
+              onRefreshAll={() => void refresh()}
+              onReorder={activeProvider === 'all' ? setOrder : undefined}
+            />
+          </PageMemoryContext>
         )}
         {data &&
           data.pools.length === 0 &&
@@ -650,7 +655,11 @@ export function QuotaPoolPage() {
                 <dd>{date(refreshStatus?.lastRefreshAtMs ?? null)}</dd>
               </div>
             </dl>
-            <details className={styles.about}>
+            <details
+              className={styles.about}
+              open={aboutOpen}
+              onToggle={(event) => setAboutOpen(event.currentTarget.open)}
+            >
               <summary>
                 <IconChevronDown size={16} aria-hidden="true" />
                 {t('quota_pool.about_numbers')}
@@ -670,6 +679,7 @@ export function QuotaPoolPage() {
                   </dl>
                 </li>
                 <li>{t('quota_pool.combined_lanes_about')}</li>
+                <li>{t('quota_pool.brief_method')}</li>
                 <li>{t('quota_pool.rates_note')}</li>
                 <li>{t('quota_pool.limit_note')}</li>
                 <li>{t('quota_pool.polling')}</li>
@@ -707,12 +717,9 @@ function LayoutSkeleton({ layout }: { layout: QuotaLayout }) {
   return (
     <div className={styles.pools} aria-busy="true" data-skeleton-row="card">
       {layout === 'overview' && (
-        <div className={`${v.card} ${v.brief}`}>
-          <div className={v.skeleton}>
-            <Skeleton width="80%" height={30} rounded={6} />
-            {rows(1, 90)}
-          </div>
-          <div className={v.skeleton}>{rows(5, 22)}</div>
+        <div className={`${v.card} ${v.skeleton}`}>
+          {rows(1, 88)}
+          {rows(3, 34)}
         </div>
       )}
       <div className={`${v.card} ${v.skeleton}`}>
