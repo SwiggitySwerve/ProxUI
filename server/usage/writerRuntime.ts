@@ -45,7 +45,15 @@ export function startUsageWriterWorker(governorOptions: IoGovernorOptions = {}):
       ...(jobs ? { rollup: { backfill: jobs.backfillReport() } } : {}),
     });
     const reply = () =>
-      self.postMessage({ id, ok: true, body: { ...snapshot(), job: jobs?.report() ?? null } });
+      self.postMessage({
+        id,
+        ok: true,
+        body: {
+          ...snapshot(),
+          job: jobs?.report() ?? null,
+          ...(jobs ? { outcomes: jobs.health() } : {}),
+        },
+      });
     if (bulk) {
       try {
         if (!jobs || closing) throw new Error('Writer unavailable');
@@ -60,6 +68,16 @@ export function startUsageWriterWorker(governorOptions: IoGovernorOptions = {}):
           body: { error: bulkJobFailureMessage(error), fatal: false },
         });
       }
+      return;
+    }
+    if (kind === 'outcome') {
+      void (async () => {
+        if (!jobs || closing) throw new Error('Writer unavailable');
+        await jobs.recordOutcome(body.check, body.ok, body.error);
+        reply();
+      })().catch(() =>
+        self.postMessage({ id, ok: false, body: { error: 'Outcome not recorded', fatal: false } })
+      );
       return;
     }
     if (kind === 'close') {

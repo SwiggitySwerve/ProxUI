@@ -6,6 +6,7 @@ import { loadSourceManifest } from './providerSources/config';
 import { createManifestWatcher } from './providerSources/watch';
 import { LEGACY_SOURCE_MAPPING } from './quota/identity';
 import { createAnalyticsHandler, parseWarmZone } from './analytics/handler';
+import { createBackupHealthHandler } from './backupHealth';
 import { startEventLoopLagProbe } from './eventLoopLag';
 
 const manifestPath =
@@ -55,13 +56,16 @@ const analyticsHandler = createAnalyticsHandler(
   undefined,
   pinnedWarmZone
 );
+const backupHealthHandler = createBackupHealthHandler(manifest);
 const server = Bun.serve({
   hostname: '127.0.0.1',
   port: 18319,
-  fetch: (request) =>
-    new URL(request.url).pathname === '/v1/analytics'
-      ? analyticsHandler(request)
-      : quotaHandler(request),
+  fetch: (request) => {
+    const { pathname } = new URL(request.url);
+    if (pathname === '/v1/analytics') return analyticsHandler(request);
+    if (pathname === '/v1/backups') return backupHealthHandler(request);
+    return quotaHandler(request);
+  },
 });
 collector.start();
 startEventLoopLagProbe();

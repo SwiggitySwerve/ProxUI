@@ -6,7 +6,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { assertLoopbackEndpoint } from './usage-parity/run';
 import { QueryGate } from './usage-parity/io';
 import { ExecutionWindow, IncompleteRun, parseDeadline } from './usage-parity/window';
-import { ROLLUP_BACKFILL_BUSY_ERROR } from '../server/usage/writerProtocol';
+import { isOutcomeError, ROLLUP_BACKFILL_BUSY_ERROR } from '../server/usage/writerProtocol';
 
 // A rollup backfill holds bulk admission between hours; retry only that refusal.
 const ADMISSION_RETRY_MS = 30000;
@@ -21,6 +21,7 @@ interface Job {
   state: 'running' | 'cancelling' | 'cancelled' | 'succeeded' | 'failed';
   startedAtMs: number;
   finishedAtMs: number | null;
+  error?: string;
 }
 export interface NightlyOptions {
   url: string;
@@ -50,6 +51,14 @@ export interface NightlyReport {
   cancellation?: 'requested' | 'unconfirmed';
   recovery?: 'owned-job' | 'no-owned-job' | 'unavailable';
   refused?: { kind: JobKind; status: number };
+  // The failed job's own reason: fixed text prox-usage allows out (isOutcomeError).
+  failed?: { kind: JobKind; reason: string };
+  // The new backup, downloaded and compared with the live database. Absent when not run.
+  restoreCheck?: RestoreCheckResult;
+  error?: string;
+}
+export interface RestoreCheckResult {
+  ok: boolean;
   error?: string;
 }
 interface Dependencies {
@@ -58,6 +67,8 @@ interface Dependencies {
   gate?: QueryGate;
   sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
   parity?: (deadlineMs: number, signal: AbortSignal) => Promise<number>;
+  /** Runs after a completed backup; without it no restore check runs. */
+  restoreCheck?: (signal: AbortSignal) => Promise<RestoreCheckResult>;
 }
 function jobFrom(value: unknown, kind: JobKind, id?: number, clientToken?: string): Job {
   const job = (value as { job?: Job } | null)?.job;
@@ -157,6 +168,35 @@ async function parityProcess(deadlineMs: number, signal: AbortSignal): Promise<n
     signal.removeEventListener('abort', abort);
     if (force) clearTimeout(force);
   }
+}
+const restoreScript = join(
+  import.meta.dir,
+  import.meta.file.endsWith('.ts') ? 'usage-restore-check.ts' : 'usage-restore-check.js'
+);
+/** The restore check prints one JSON verdict; only its closed-vocabulary text is passed on. */
+export function restoreVerdict(output: string): RestoreCheckResult {
+  try {
+    const verdict = JSON.parse(output) as { ok?: unknown; failures?: unknown; error?: unknown };
+    if (verdict.ok === true) return { ok: true };
+    const reason = Array.isArray(verdict.failures) ? verdict.failures[0] : verdict.error;
+    return { ok: false, ...(isOutcomeError(reason) ? { error: reason } : {}) };
+  } catch {
+    return { ok: false, error: 'Restore check gave no verdict' };
+  }
+}
+async function restoreCheckProcess(signal: AbortSignal): Promise<RestoreCheckResult> {
+  signal.throwIfAborted();
+  // On interruption the check removes its scratch copy; 40 s matches the parity process.
+  const child = Bun.spawn([process.execPath, restoreScript], {
+    stdout: 'pipe',
+    stderr: 'inherit',
+    signal,
+    killSignal: 'SIGINT',
+  });
+  const output = await new Response(child.stdout).text();
+  await child.exited;
+  signal.throwIfAborted();
+  return restoreVerdict(output);
 }
 export async function runNightly(
   options: NightlyOptions,
@@ -308,8 +348,10 @@ export async function runNightly(
           active.state === 'failed' ||
           active.state === 'cancelled' ||
           active.state === 'cancelling'
-        )
+        ) {
+          if (isOutcomeError(active.error)) report.failed = { kind, reason: active.error };
           throw new Error('Nightly job did not succeed');
+        }
         // State can change before asynchronous source cleanup releases the bulk-job slot.
         if (active.state === 'succeeded' && active.finishedAtMs !== null) break;
         await wait(Math.min(options.pollMs, window.remainingMs()), window.signal);
@@ -320,6 +362,14 @@ export async function runNightly(
       report.completed.push(kind);
       if (kind === 'backup') report.backup = 'completed';
       active = undefined;
+      if (kind === 'backup' && dependencies.restoreCheck) {
+        const check = await dependencies.restoreCheck(window.signal);
+        window.check();
+        report.restoreCheck = check;
+        // Stored beside the job outcomes, so a failed or overdue check alerts like a failed job.
+        await request('/v1/jobs/outcome', { check: 'restore-check', ...check }, 'submit');
+        if (!check.ok) throw new Error('Nightly restore check did not pass');
+      }
     }
     window.check();
     if (!retired) {
@@ -347,7 +397,11 @@ export async function runNightly(
             ? report.cpamp.collectors.length
               ? 'CPAMP collectors are not all subscribed; no job started'
               : 'CPAMP status unreachable; no job started'
-            : 'Nightly chain stopped; a step failed, was interrupted or could not be verified';
+            : report.failed
+              ? `Nightly ${report.failed.kind} failed: ${report.failed.reason}`
+              : report.restoreCheck && !report.restoreCheck.ok
+                ? `Nightly restore check failed: ${report.restoreCheck.error ?? 'no reason given'}`
+                : 'Nightly chain stopped; a step failed, was interrupted or could not be verified';
     if (report.recovery === 'no-owned-job')
       report.error += '; no job with the submission token was recovered';
     if (active && active.finishedAtMs === null) {
@@ -369,11 +423,12 @@ export async function runNightly(
   return report;
 }
 if (import.meta.main && process.argv.includes('--check-install')) {
-  // Deploy self-check: no network, no keys. The sibling parity entry point must start.
-  const ok = Bun.spawnSync([process.execPath, parityScript, '--help'], {
-    stdout: 'ignore',
-    stderr: 'ignore',
-  }).success;
+  // Deploy self-check: no network, no keys. The sibling entry points must start.
+  const ok = [parityScript, restoreScript].every(
+    (script) =>
+      Bun.spawnSync([process.execPath, script, '--help'], { stdout: 'ignore', stderr: 'ignore' })
+        .success
+  );
   console.log(JSON.stringify({ parity: parityScript, ok }));
   process.exit(ok ? 0 : 1);
 }
@@ -394,7 +449,7 @@ if (import.meta.main) {
         keyFile: join(homedir(), '.config/prox/cpa-admin-key'),
       },
     },
-    { signal: controller.signal }
+    { signal: controller.signal, restoreCheck: restoreCheckProcess }
   );
   console.log(JSON.stringify(report));
   process.exitCode =

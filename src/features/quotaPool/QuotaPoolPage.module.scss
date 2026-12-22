@@ -1940,6 +1940,19 @@ $table-tiers: (
     font-size: 14px;
     font-weight: 500;
   }
+  dd small {
+    display: block;
+    color: var(--text-tertiary);
+    font-size: 13px;
+    font-weight: 400;
+  }
+  [data-backup='broken'] dd {
+    color: var(--warning-text);
+    svg {
+      margin-right: 6px;
+      vertical-align: -2px;
+    }
+  }
 }
 
 // Each held reset's expiry, soonest first: the date as the value, the time left beside it in the caption

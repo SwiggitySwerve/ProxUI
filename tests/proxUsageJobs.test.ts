@@ -154,6 +154,7 @@ test('worker runs import, reconcile and verify changing only its outcome with ex
   expect(JSON.parse(outcome()!.value)).toEqual({
     lastSuccessAtMs: verified.finishedAtMs,
     lastFailureAtMs: null,
+    lastError: null,
   });
 
   expect(f.writer.status.job?.state).toBe('succeeded');

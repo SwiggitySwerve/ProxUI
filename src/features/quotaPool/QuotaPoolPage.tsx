@@ -26,6 +26,7 @@ import { orderPools, usePoolOrder } from './poolOrder';
 import { useQuotaLayout } from './quotaLayout';
 import { PoolProviderMark } from './PoolProviderMark';
 import { poolProviderLabel, poolProviderStyle } from './providerPresentation';
+import { BackupFact } from './BackupFact';
 import { DiscoveredQuota } from './DiscoveredQuota';
 import { viewRange } from './chartGeometry';
 import {
@@ -654,6 +655,7 @@ export function QuotaPoolPage() {
                 <dt>{t('quota_pool.last_refresh')}</dt>
                 <dd>{date(refreshStatus?.lastRefreshAtMs ?? null)}</dd>
               </div>
+              <BackupFact nowMs={data.nowMs} />
             </dl>
             <details
               className={styles.about}

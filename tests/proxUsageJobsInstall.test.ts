@@ -35,7 +35,9 @@ test('usage units run the installed artefacts, never a mutable checkout', () => 
     expect(execStart).toContain(`bun ${INSTALLED}/${artefact}`);
     expect(unit).toContain(`WorkingDirectory=${INSTALLED}`);
     // Evidence belongs under the data directory, not in the (replaceable) install directory.
-    expect(unit).toContain('Environment=PROX_USAGE_EVIDENCE_DIR=%h/.local/share/prox/usage-evidence');
+    expect(unit).toContain(
+      'Environment=PROX_USAGE_EVIDENCE_DIR=%h/.local/share/prox/usage-evidence'
+    );
   }
 });
 
@@ -116,7 +118,7 @@ test('a missing bundle fails the install instead of shipping a half set', () => 
   expect(existsSync(join(run.dir, 'usage-nightly.js'))).toBe(false);
 });
 
-test('built nightly artefact resolves the parity artefact from its own directory', () => {
+test('built nightly artefact resolves the scripts it starts from its own directory', () => {
   const root = temp();
   const dist = join(root, 'dist');
   const built = Bun.spawnSync([
@@ -124,6 +126,7 @@ test('built nightly artefact resolves the parity artefact from its own directory
     'build',
     './scripts/usage-nightly.ts',
     './scripts/usage-parity.ts',
+    './scripts/usage-restore-check.ts',
     '--target=bun',
     '--outdir',
     dist,
@@ -133,8 +136,9 @@ test('built nightly artefact resolves the parity artefact from its own directory
   expect(built.exitCode).toBe(0);
   const installed = join(root, 'installed');
   mkdirSync(installed);
-  for (const name of ['usage-nightly.js', 'usage-parity.js'])
-    copyFileSync(join(dist, name), join(installed, name));
+  const install = (name: string) => copyFileSync(join(dist, name), join(installed, name));
+  for (const name of ['usage-nightly.js', 'usage-parity.js', 'usage-restore-check.js'])
+    install(name);
   // A different cwd and an empty HOME: nothing may be found relative to either.
   const cwd = join(root, 'elsewhere');
   mkdirSync(cwd);
@@ -150,9 +154,11 @@ test('built nightly artefact resolves the parity artefact from its own directory
     parity: join(installed, 'usage-parity.js'),
     ok: true,
   });
-  rmSync(join(installed, 'usage-parity.js'));
-  const missing = run(join(installed, 'usage-nightly.js'));
-  expect(missing.exitCode).toBe(1);
+  for (const name of ['usage-parity.js', 'usage-restore-check.js']) {
+    rmSync(join(installed, name));
+    expect(run(join(installed, 'usage-nightly.js')).exitCode).toBe(1);
+    install(name);
+  }
 });
 
 test('parity evidence defaults to an absolute configurable directory', () => {

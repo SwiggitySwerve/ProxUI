@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'bun:test';
+import { beforeAll, describe, expect, test } from 'bun:test';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '../src/i18n/index';
@@ -22,6 +22,10 @@ const baseProps = {
 };
 
 describe('QuotaTimeline rendering', () => {
+  beforeAll(async () => {
+    await i18n.changeLanguage('en');
+  });
+
   test('shows the selected period date instead of always labelling it Today', () => {
     const markup = renderToStaticMarkup(
       createElement(QuotaTimeline, {
@@ -77,7 +81,12 @@ describe('QuotaTimeline rendering', () => {
   });
 
   test('a switched-off Antigravity account is marked off on each of its group lanes', () => {
-    const bucket = { id: 'gemini-weekly', label: 'Weekly', remainingFraction: 0.5, periodHours: 168 };
+    const bucket = {
+      id: 'gemini-weekly',
+      label: 'Weekly',
+      remainingFraction: 0.5,
+      periodHours: 168,
+    };
     const quota = {
       status: 'success' as const,
       groups: ['gemini-models', 'claude-and-gpt-models'].map((id) => ({
@@ -90,7 +99,9 @@ describe('QuotaTimeline rendering', () => {
       renderToStaticMarkup(
         createElement(QuotaTimeline, {
           ...baseProps,
-          entries: [{ file: { name: 'gemini.json', type: 'antigravity', disabled }, type: 'antigravity' }],
+          entries: [
+            { file: { name: 'gemini.json', type: 'antigravity', disabled }, type: 'antigravity' },
+          ],
           quotaFor: () => quota as never,
         })
       );

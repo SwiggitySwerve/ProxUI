@@ -215,7 +215,10 @@ test('job commands require the shared bearer, validate bounded input and expose 
   }
   expect((await handler(request('/v1/jobs/cancel', 'POST', { jobId: 1 }))).status).toBe(202);
   expect(calls).toEqual(['import', 'reconcile', 'verify', 'backup', 'prune', 1]);
-  expect(await (await handler(request('/v1/jobs'))).json()).toEqual({ job: report });
+  expect(await (await handler(request('/v1/jobs'))).json()).toEqual({
+    job: report,
+    outcomes: null,
+  });
   expect(await (await handler(request('/v1/status'))).json()).toMatchObject({
     writer: { job: report },
   });

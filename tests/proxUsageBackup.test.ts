@@ -110,14 +110,82 @@ describe('usage tmpfs backups', () => {
   test('weekday has one key; upload failure deletes temp file and preserves last successful timestamp', async () => {
     const f = fixture();
     let now = Date.UTC(2026, 10, 16);
-    const backup = new UsageBackup(f.config, { governor: f.io.governor, now: () => now });
+    const backup = new UsageBackup(f.config, {
+      governor: f.io.governor,
+      now: () => now,
+      uploadRetryMs: [1, 1],
+    });
     expect((await backup.run(f.store)).keys).toEqual(['usage/daily/usage-20261116.sqlite']);
     f.setStatus(503);
     now += 86_400_000;
     await expect(backup.run(f.store)).rejects.toThrow('HTTP 503');
     expect(backup.lastSuccessAtMs).toBe(Date.UTC(2026, 10, 16));
     expect(readdirSync(f.root)).toEqual([]);
-    expect(f.uploads).toHaveLength(2);
+    // Three tries, all from the one snapshot.
+    expect(f.uploads).toHaveLength(4);
+    expect(f.uploads[3].bytes).toEqual(f.uploads[1].bytes);
+    // A refusal will be the same next time, so it isn't tried again.
+    f.setStatus(403);
+    await expect(backup.run(f.store)).rejects.toThrow('HTTP 403');
+    expect(f.uploads).toHaveLength(5);
+  });
+
+  test('an upload the server drops or never answers is tried again, then named', async () => {
+    const f = fixture();
+    let requests = 0;
+    let recover = true;
+    const server = Bun.serve({
+      hostname: '127.0.0.1',
+      port: 0,
+      idleTimeout: 0,
+      async fetch(request) {
+        requests += 1;
+        if (recover && requests > 1) {
+          await request.arrayBuffer();
+          return new Response('');
+        }
+        await request.arrayBuffer();
+        return new Promise<Response>(() => {});
+      },
+    });
+    cleanups.push(() => server.stop(true));
+    const backup = new UsageBackup(
+      { ...f.config, endpoint: server.url.origin },
+      { governor: f.io.governor, uploadStallMs: 60, uploadRetryMs: [1] }
+    );
+    await backup.run(f.store);
+    expect(requests).toBe(2);
+    recover = false;
+    await expect(backup.run(f.store)).rejects.toThrow('Usage backup upload stalled');
+    expect(requests).toBe(4);
+    await server.stop(true);
+    await expect(backup.run(f.store)).rejects.toThrow('connection lost');
+    expect(readdirSync(f.root)).toEqual([]);
+  });
+
+  test('the quota history is copied beside the usage database, and its failure is named', async () => {
+    const f = fixture();
+    const quotaPath = join(f.store.eventsPath, '..', 'quota.sqlite');
+    const live = new Database(quotaPath);
+    cleanups.push(() => live.close());
+    live.exec('PRAGMA journal_mode = WAL; CREATE TABLE sample (id INTEGER PRIMARY KEY, v TEXT)');
+    live.exec("INSERT INTO sample (v) VALUES ('a'), ('b')");
+    const sunday = Date.UTC(2026, 10, 15);
+    const options = { governor: f.io.governor, now: () => sunday };
+    const report = await new UsageBackup(f.config, { ...options, quotaPath }).run(f.store);
+    expect(report.quota?.keys).toEqual([
+      'usage/daily/quota-20261115.sqlite',
+      'usage/weekly/quota-20261115.sqlite',
+    ]);
+    expect(f.uploads).toHaveLength(4);
+    const copy = Database.deserialize(f.uploads[2].bytes);
+    cleanups.push(() => copy.close());
+    expect(copy.query('SELECT v FROM sample ORDER BY id').values()).toEqual([['a'], ['b']]);
+    const missing = new UsageBackup(f.config, { ...options, quotaPath: `${quotaPath}.gone` });
+    await expect(missing.run(f.store)).rejects.toThrow('Quota history: database file not found');
+    expect(missing.lastSuccessAtMs).toBeNull();
+    // The usage copy had already been stored.
+    expect(f.uploads).toHaveLength(6);
   });
 
   test('refuses insufficient tmpfs before copying or network activity and refuses a disk directory', async () => {

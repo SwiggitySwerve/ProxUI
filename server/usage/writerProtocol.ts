@@ -7,10 +7,26 @@ import type { BackupReport } from './backup';
 
 export const BULK_JOB_KINDS = ['import', 'reconcile', 'verify', 'backup', 'prune'] as const;
 export type BulkJobKind = (typeof BULK_JOB_KINDS)[number];
+/** Checks that run outside the writer and only report their result to it. */
+export const REPORTED_CHECKS = ['restore-check'] as const;
+export type ReportedCheck = (typeof REPORTED_CHECKS)[number];
+export type OutcomeKind = BulkJobKind | ReportedCheck;
 export type BulkJobHealth = Record<
-  BulkJobKind,
-  { last_success_seconds: number | null; last_failure_seconds: number | null }
+  OutcomeKind,
+  {
+    last_success_seconds: number | null;
+    last_failure_seconds: number | null;
+    /** Why the last failure failed, in fixed text; null when it has not failed or gave no reason. */
+    last_error: string | null;
+  }
 >;
+export function isReportedCheck(value: unknown): value is ReportedCheck {
+  return REPORTED_CHECKS.some((kind) => kind === value);
+}
+/** Reasons are stored and shown, so only short plain text without anything like a URL or path. */
+export function isOutcomeError(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9 .,:;_%()+-]{1,200}$/.test(value);
+}
 export function isBulkJobKind(value: unknown): value is BulkJobKind {
   return typeof value === 'string' && BULK_JOB_KINDS.some((kind) => kind === value);
 }
@@ -35,6 +51,8 @@ export interface BulkJobConfig {
   /** Overrides PROX_USAGE_CPAMP_RETIRED. */
   cpampRetired?: boolean;
   backupConfigPath?: string;
+  /** The quota history database, copied with each backup. Overrides PROX_USAGE_BACKUP_QUOTA_PATH. */
+  backupQuotaPath?: string;
   bytesPerSecond?: number;
 }
 export interface BulkJobReport {
@@ -124,6 +142,7 @@ export interface WriterStatus {
   rawBufferFailures: number;
   gaps: number;
   job?: BulkJobReport | null;
+  outcomes?: BulkJobHealth;
 }
 export interface CollectorWriter {
   readonly backlog: number;
@@ -172,6 +191,7 @@ export type WriterRequest =
   | { id: number; kind: 'heartbeat'; body: { instance: string; atMs: number } }
   | { id: number; kind: BulkJobKind; body: { clientToken?: string } | null }
   | { id: number; kind: 'cancel'; body: { jobId: number; clientToken?: string } }
+  | { id: number; kind: 'outcome'; body: { check: ReportedCheck; ok: boolean; error?: string } }
   | { id: number; kind: 'job-status' | 'exporter'; body: null }
   | { id: number; kind: 'flush' | 'close'; body: null };
 export type WriterReply =

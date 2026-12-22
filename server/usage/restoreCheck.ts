@@ -92,7 +92,11 @@ export async function latestBackupKey(config: BackupConfig, signal?: AbortSignal
   const listing = await client.list({ prefix: 'usage/daily/' });
   // Retention keeps about 14 daily objects; a truncated page means the prefix is not what we expect.
   if (listing.isTruncated) throw new Error('Backup listing is truncated; pass an explicit key');
-  const keys = (listing.contents ?? []).map((entry) => entry.key).sort();
+  const keys = (listing.contents ?? [])
+    .map((entry) => entry.key)
+    // The quota history's copies share the prefix.
+    .filter((key) => /\/usage-\d{8}\.sqlite$/.test(key))
+    .sort();
   const key = keys[keys.length - 1];
   if (!key) throw new Error('No backup found under usage/daily/');
   return key;
