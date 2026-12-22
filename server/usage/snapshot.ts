@@ -67,7 +67,7 @@ export class UsageSnapshot {
       const pageSize = db.query<{ page_size: number }, []>('PRAGMA src.page_size').get()!.page_size;
       db.exec(`PRAGMA main.page_size = ${pageSize}`);
       // The random-key indexes (event_detail.execution_id, request_id) are a fifth of the file, and
-      // every row re-reads and re-writes pages the cache cannot hold, so it grows with the source.
+      // every row re-reads and re-writes pages the cache cannot hold: size the cache to the source.
       // Accounted IO of a copy: 796 MB at 32 MB 7.0 GB, at 128 MB 1.5 GB; 1.6 GB at 32 MB 34 GB,
       // at 256 MB 3.3 GB. The price is the final commit, one step that flushes the whole cache.
       const pages = db.query<{ page_count: number }, []>('PRAGMA src.page_count').get()!.page_count;

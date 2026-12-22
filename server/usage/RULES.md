@@ -452,7 +452,8 @@ multi-row INSERT keeps a statement journal of every page it dirties, which went 
 temp file at ~25x the database size in writes before this was set. The cache must hold
 most of the random-key indexes, or their pages are re-read and re-written for every row:
 with a fixed 32 MB, an 800 MB copy took 29 minutes at the 4 MB/s budget and a 1.6 GB
-one would have passed the 2-hour bound. Now they take 6 and 14, and 3.2 GB takes 38.
+one would have passed the 2-hour bound. Now they take 6 and 14 minutes,
+and 3.2 GB takes 38 minutes.
 The container's `/dev/shm` (`ShmSize=6g`) holds a database of about 5.8 GB. The upload
 is one PUT, which S3 limits to 5 GB: move to multipart before the database gets there.
 
