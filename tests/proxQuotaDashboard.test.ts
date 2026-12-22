@@ -2232,7 +2232,7 @@ describe('pool presentation', () => {
         reveal: false,
       })
     );
-    expect(opened(account)).toMatch(/Weekly<small>counts toward total<\/small>/);
+    expect(opened(account)).toMatch(/Weekly<small> · counts toward total<\/small>/);
     const limits = markup.match(/data-cell="limits">([\s\S]*?)data-cell="manual"/)?.[1] ?? '';
     expect(limits).toContain('5-hour');
     expect(limits).not.toContain('Weekly');
@@ -2466,6 +2466,11 @@ describe('pool presentation', () => {
       /<li data-limit-id="five-hour" data-missing="true"><span>5-hour<\/span><span>No 5-hour limit<\/span>/
     );
     expect(opened(pool.accounts[0])).not.toContain('data-missing');
+    // The 5-hour limit sits in one place whether the account has it or not, ahead of model limits.
+    const order = (account: (typeof pool.accounts)[number]) =>
+      [...opened(account).matchAll(/data-limit-id="([^"]+)"/g)].map((match) => match[1]);
+    expect(order(ultra).indexOf('five-hour')).toBe(order(pool.accounts[0]).indexOf('five-hour'));
+    expect(order(ultra).indexOf('five-hour')).toBeLessThan(order(ultra).indexOf('seven-day-opus'));
   });
   test('every forecast state but Ready gets one chip shape with its own icon', async () => {
     await i18n.changeLanguage('en');
