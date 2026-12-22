@@ -11,7 +11,7 @@ import { movePool, poolKey } from './poolOrder';
 import { TotalNotes, TotalValue } from './PoolTotal';
 import { QuotaBrief } from './QuotaBrief';
 import { AllPoolsRow, QuotaLedger } from './QuotaLedger';
-import { LaneChart, TimelineView } from './Timeline';
+import { LaneChart, TimelineKey, TimelineView } from './Timeline';
 import { isSpent } from './resetAccounts';
 import { useQuotaFormat } from './useQuotaFormat';
 import v from './QuotaViews.module.scss';
@@ -85,6 +85,7 @@ export function QuotaViews({
     const { total } = facts;
     return (
       <>
+        {mode === 'remaining' && <TimelineKey />}
         <TimelineView
           pools={pools}
           total={single ? null : total?.series}
@@ -134,7 +135,6 @@ export function QuotaViews({
           )}
           {cards}
         </TimelineView>
-        {mode === 'remaining' && <p className={v.key}>{t('quota_pool.timeline_key')}</p>}
       </>
     );
   }

@@ -27,9 +27,32 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
   color: var(--text-tertiary);
 }
 .key {
-  margin-top: -8px !important;
-  color: var(--text-tertiary);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  padding-inline: 18px;
+  color: var(--text-secondary);
   font-size: 13px;
+  > span {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  i {
+    width: 24px;
+    height: 8px;
+    border-radius: 99px;
+    background: var(--text-primary);
+  }
+  i[data-mark='empty'] {
+    height: 2px;
+    background: $low;
+  }
+  i[data-mark='reset'] {
+    width: 3px;
+    height: 16px;
+    border-radius: 0;
+  }
 }
 [data-soon] {
   color: var(--warning-text);
@@ -220,22 +243,26 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
   border-radius: 999px !important;
   font-size: 13px;
 }
+// Blocks side by side share their rows (name, bar, reset), so the bars line up even when a name wraps.
 .limits {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 210px), 1fr));
-  gap: 12px 20px;
-  margin: 0 0 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  gap: 5px 20px;
+  margin: 0 0 4px;
   padding: 0;
   list-style: none;
   font-size: 13px;
   li {
     display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
     grid-template-columns: minmax(0, 1fr) auto;
-    align-content: start;
     align-items: start;
-    gap: 5px 10px;
+    column-gap: 10px;
+    margin-bottom: 10px;
   }
   .bar,
+  .noBar,
   li > small {
     grid-column: 1 / -1;
   }
@@ -256,9 +283,11 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
 }
 .limitName {
   color: var(--text-secondary);
-  small {
-    display: block;
-  }
+}
+// A limit the plan doesn't have: a hairline where the others have a bar, never an empty track.
+.noBar {
+  height: 3px;
+  border-bottom: 1px solid var(--hairline);
 }
 .unread {
   display: inline-flex;

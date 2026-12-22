@@ -202,3 +202,96 @@ test('nothing opens by itself, and what the reader opened stays open while they 
   await providers.first().click();
   await kept();
 });
+
+test("an opened account's limits line up: names, bars and resets each on one row", async ({
+  page,
+}) => {
+  const dashboard = buildFixtureDashboard();
+  const claude = dashboard.pools.find((pool) => pool.provider === 'claude')!;
+  const resetAtMs = dashboard.nowMs + 5 * 86_400_000;
+  const limit = (id: string, remainingPercent: number, label?: string) => ({
+    id,
+    labelKey: `claude_quota.${id.replaceAll('-', '_')}`,
+    label,
+    remainingPercent,
+    resetAtMs,
+  });
+  // One account has no 5-hour limit, the other does; both also have a limit for one model.
+  claude.accounts = [0, 1].map((index) => ({
+    ...claude.accounts[0],
+    id: `claude-${index + 1}`,
+    noFiveHourLimit: index === 0,
+    windows: [
+      limit('seven-day-model', 77, '7-day Fable 5'),
+      ...(index === 0 ? [] : [limit('five-hour', 92)]),
+      limit('seven-day', 62),
+    ],
+  }));
+  await openQuota(page, dashboard);
+  await dismissToasts(page);
+  for (const [name, layout] of LAYOUTS) {
+    await layoutButton(page, name).click();
+    const rows = page.locator(`article[data-layout="${layout}"]`, { hasText: 'Claude' });
+    for (const index of [0, 1]) await rows.locator('details > summary').nth(index).click();
+    for (const width of [390, 700, 1100, 1440, 2240]) {
+      await page.setViewportSize({ width, height: 1000 });
+      const accounts = await rows.locator('ul[aria-label="Limits"]').evaluateAll((lists) =>
+        lists.map((list) =>
+          [...list.children].map((block) => ({
+            id: block.getAttribute('data-limit-id'),
+            top: Math.round(block.getBoundingClientRect().top),
+            parts: ['span', 'span[class*="bar"], i[class*="noBar"]', ':scope > small'].map(
+              (part) => {
+                const box = block.querySelector(part)?.getBoundingClientRect();
+                return box ? Math.round(part.includes('Bar') ? box.bottom : box.top) : null;
+              }
+            ),
+          }))
+        )
+      );
+      expect(accounts).toHaveLength(2);
+      for (const blocks of accounts) {
+        const ids = blocks.map((block) => (block.id === 'weekly' ? 'seven-day' : block.id));
+        expect(ids).toEqual(['seven-day', 'five-hour', 'seven-day-model']);
+        for (const top of new Set(blocks.map((block) => block.top))) {
+          const line = blocks.filter((block) => block.top === top);
+          for (const part of [0, 1, 2]) {
+            const tops = line.map((block) => block.parts[part]).filter((value) => value !== null);
+            const spread = tops.length ? Math.max(...tops) - Math.min(...tops) : 0;
+            expect(spread, `${layout} at ${width}px, part ${part}`).toBeLessThanOrEqual(2);
+          }
+        }
+      }
+    }
+    await page.setViewportSize({ width: 1440, height: 1000 });
+    for (const index of [0, 1]) await rows.locator('details > summary').nth(index).click();
+  }
+});
+
+test('Timeline explains its bars, and an empty account has no bar', async ({ page }) => {
+  const dashboard = buildFixtureDashboard();
+  const claude = dashboard.pools.find((pool) => pool.provider === 'claude')!;
+  const [account] = claude.accounts;
+  claude.accounts = [
+    { ...account, id: 'claude-1', remainingPercent: 0, emptyAtMs: dashboard.nowMs },
+    { ...account, id: 'claude-2', remainingPercent: 60, emptyAtMs: null },
+  ];
+  await openQuota(page, dashboard);
+  await dismissToasts(page);
+  await layoutButton(page, 'Timeline').click();
+  const rows = page
+    .locator('article[data-layout="timeline"]', { hasText: 'Claude' })
+    .locator('details > summary');
+  await expect(rows).toHaveCount(2);
+  const empty = rows.filter({ hasText: 'Empty now' });
+  await expect(empty.locator('[class*="runwayEmpty"]')).toHaveCount(1);
+  await expect(empty.locator('[class*="runwayBar"]')).toHaveCount(0);
+  await expect(
+    rows.filter({ hasNotText: 'Empty now' }).locator('[class*="runwayBar"]')
+  ).toHaveCount(1);
+  const key = page.getByText('Account bars show time, not percent left');
+  await expect(key).toBeVisible();
+  // Rate views draw no bars, so they need no key.
+  await layoutButton(page, 'Burn rate').click();
+  await expect(key).toHaveCount(0);
+});

@@ -334,6 +334,22 @@ export function LaneChart({
   );
 }
 
+/** What the marks in an account's row mean, drawn as they appear there. */
+export function TimelineKey() {
+  const { t } = useQuotaFormat();
+  return (
+    <p className={v.key}>
+      <span>{t('quota_pool.timeline_key')}</span>
+      {(['lasts', 'empty', 'reset'] as const).map((mark) => (
+        <span key={mark}>
+          <i data-mark={mark} aria-hidden="true" />
+          {t(`quota_pool.timeline_key_${mark}`)}
+        </span>
+      ))}
+    </p>
+  );
+}
+
 /** How long an account lasts: a bar until it runs out, a thin line while empty, a mark at its reset. */
 export function Runway({
   account,
@@ -377,7 +393,8 @@ export function Runway({
   const at = (ms: number) => Math.max(0, Math.min(width, toX(scale, ms)));
   const now = at(nowMs);
   const endMs = resetAtMs ?? toMs;
-  const lasts = at(Math.min(emptyAtMs ?? endMs, endMs));
+  const emptyNow = emptyAtMs !== null && emptyAtMs <= nowMs;
+  const lasts = emptyNow ? now : at(Math.min(emptyAtMs ?? endMs, endMs));
   const reset = at(endMs);
   const resetInside = resetAtMs !== null && resetAtMs <= toMs;
   const resetText =
@@ -397,7 +414,9 @@ export function Runway({
         {lasts < reset && (
           <i className={v.runwayEmpty} style={{ left: lasts, width: reset - lasts }} />
         )}
-        <i className={v.runwayBar} style={{ left: now, width: Math.max(3, lasts - now) }} />
+        {!emptyNow && (
+          <i className={v.runwayBar} style={{ left: now, width: Math.max(3, lasts - now) }} />
+        )}
         {resetInside && <i className={v.runwayReset} style={{ left: reset }} />}
         {resetInside && fits(resetText, width - reset) && (
           <span className={v.runwayNote} style={{ left: reset + 8 }}>

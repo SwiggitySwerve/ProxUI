@@ -7,7 +7,7 @@ import { billingFacts } from '@/domain/accountBilling';
 import type { PoolAccount, PoolDashboard, QuotaPool } from '@/domain/quotaPool/types';
 import { oauthPath } from '@/features/oauth/oauthPath';
 import { LimitValue, QuotaBar } from './LimitValue';
-import { orderedLimits } from './model/accountView';
+import { limitBlocks } from './model/accountView';
 import { PoolAccountResets } from './PoolAccountResets';
 import { useQuotaFormat } from './useQuotaFormat';
 import styles from './QuotaPoolPage.module.scss';
@@ -54,8 +54,7 @@ export function AccountDetails({
   const { t, number, date, day, windowName, limitName } = useQuotaFormat();
   const stacked = useMedia(STACKED_FACTS);
   const windowLabel = windowName(dashboard.window);
-  const lacksFiveHour =
-    account.noFiveHourLimit && !account.windows.some((limit) => limit.id === 'five-hour');
+  const limits = limitBlocks(account, countedId);
   const estimatedRenewal = billingFacts(account.billing ?? null, dashboard.nowMs).some(
     (fact) => fact.state === 'estimated' && fact.labelKey === 'billing_renews'
   );
@@ -85,40 +84,42 @@ export function AccountDetails({
           )}
         </p>
       )}
-      {(account.windows.length > 0 || lacksFiveHour) && (
+      {limits.length > 0 && (
         <ul className={v.limits} aria-label={t('quota_pool.limits')}>
-          {orderedLimits(account, countedId).map((limit) => (
-            <li
-              key={limit.id}
-              data-limit-id={limit.id}
-              data-counted={limit.id === countedId || undefined}
-              data-unavailable={limit.remainingPercent === null || undefined}
-            >
-              <span className={v.limitName}>
-                {limitName(limit)}
-                {limit.id === countedId && <small>{t('quota_pool.counts_toward_total')}</small>}
-              </span>
-              {limit.remainingPercent === null ? (
-                <span className={v.unread}>
-                  <IconAlertTriangle size={14} aria-hidden="true" />
-                  {t('quota_pool.value_unavailable')}
+          {limits.map(({ id, limit }) =>
+            limit === null ? (
+              <li key={id} data-limit-id={id} data-missing="true">
+                <span className={v.limitName}>{t('quota_pool.five_hour')}</span>
+                <span className={v.quiet}>
+                  {t('quota_pool.no_window_limit', { window: t('quota_pool.five_hour') })}
                 </span>
-              ) : (
-                <LimitValue percent={limit.remainingPercent} />
-              )}
-              <QuotaBar percent={limit.remainingPercent} />
-              {limit.resetAtMs !== null && (
-                <small>{t('quota_pool.limit_resets', { date: date(limit.resetAtMs) })}</small>
-              )}
-            </li>
-          ))}
-          {lacksFiveHour && (
-            <li data-limit-id="five-hour" data-missing="true">
-              <span className={v.limitName}>{t('quota_pool.five_hour')}</span>
-              <span className={v.quiet}>
-                {t('quota_pool.no_window_limit', { window: t('quota_pool.five_hour') })}
-              </span>
-            </li>
+                <i className={v.noBar} aria-hidden="true" />
+              </li>
+            ) : (
+              <li
+                key={id}
+                data-limit-id={id}
+                data-counted={id === countedId || undefined}
+                data-unavailable={limit.remainingPercent === null || undefined}
+              >
+                <span className={v.limitName}>
+                  {limitName(limit)}
+                  {id === countedId && <small> · {t('quota_pool.counts_toward_total')}</small>}
+                </span>
+                {limit.remainingPercent === null ? (
+                  <span className={v.unread}>
+                    <IconAlertTriangle size={14} aria-hidden="true" />
+                    {t('quota_pool.value_unavailable')}
+                  </span>
+                ) : (
+                  <LimitValue percent={limit.remainingPercent} />
+                )}
+                <QuotaBar percent={limit.remainingPercent} />
+                {limit.resetAtMs !== null && (
+                  <small>{t('quota_pool.limit_resets', { date: date(limit.resetAtMs) })}</small>
+                )}
+              </li>
+            )
           )}
         </ul>
       )}
