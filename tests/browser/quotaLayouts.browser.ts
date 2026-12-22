@@ -295,3 +295,60 @@ test('Timeline explains its bars, and an empty account has no bar', async ({ pag
   await layoutButton(page, 'Burn rate').click();
   await expect(key).toHaveCount(0);
 });
+
+test('on a phone only a sideways drag along a chart reads it, clear of the charts, and letting go ends it', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await openQuota(page, buildFixtureDashboard());
+  await dismissToasts(page);
+  await layoutButton(page, 'Timeline').click();
+  const readout = page.locator('[class*="readout"]');
+  const touch = await page.context().newCDPSession(page);
+  const send = (type: 'touchStart' | 'touchMove' | 'touchEnd', x = 0, y = 0) =>
+    touch.send('Input.dispatchTouchEvent', {
+      type,
+      touchPoints: type === 'touchEnd' ? [] : [{ x, y }],
+    });
+  const middle = async (locator: ReturnType<Page['locator']>) => {
+    await locator.scrollIntoViewIfNeeded();
+    const box = (await locator.boundingBox())!;
+    return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  };
+
+  // Opening an account only opens it, wherever in the row the tap lands.
+  const row = await middle(page.locator('article summary').first());
+  await send('touchStart', row.x, row.y);
+  await expect(readout).toHaveCount(0);
+  await send('touchEnd');
+  await expect(readout).toHaveCount(0);
+  await expect(page.locator('article details[open]')).toHaveCount(1);
+  await page.locator('article summary').first().click();
+  await page.mouse.move(2, 2);
+
+  const lane = await middle(
+    page.locator('article[data-layout="timeline"] svg[role="img"]').first()
+  );
+  await send('touchStart', lane.x, lane.y);
+  await expect(readout).toHaveCount(0);
+  await send('touchMove', lane.x + 20, lane.y);
+  await send('touchMove', lane.x + 60, lane.y);
+  await expect(readout).toContainText('All pools');
+  await expect(readout).toContainText('Gemini');
+  await expect(readout).toBeInViewport({ ratio: 1 });
+  const shown = (await readout.boundingBox())!;
+  expect(shown.height).toBeLessThan(90);
+  expect(shown.y).toBeGreaterThan(740);
+  if (process.env.READOUT_SHOT) await page.screenshot({ path: process.env.READOUT_SHOT });
+  await send('touchEnd');
+  await expect(readout).toHaveCount(0);
+
+  // A swipe that starts on a chart scrolls the page.
+  await send('touchStart', lane.x, lane.y);
+  for (const by of [15, 40, 80, 120]) {
+    await send('touchMove', lane.x + 1, lane.y - by);
+    await expect(readout).toHaveCount(0);
+  }
+  await send('touchEnd');
+  await expect(readout).toHaveCount(0);
+});

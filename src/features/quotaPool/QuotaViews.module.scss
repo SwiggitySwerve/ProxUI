@@ -1012,6 +1012,30 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     color: var(--text-primary);
     font-weight: 600;
   }
+  // Clear of the finger and of the charts it reads: the moment, then the lanes side by side.
+  &[data-docked] {
+    position: fixed;
+    z-index: 60;
+    inset: auto 12px calc(12px + env(safe-area-inset-bottom));
+    display: flex;
+    flex-wrap: wrap;
+    gap: 3px 12px;
+    pointer-events: none;
+    strong {
+      flex: 0 0 100%;
+    }
+    span {
+      display: grid;
+      flex: 1 0 64px;
+      grid-template-columns: 8px minmax(0, 1fr);
+      gap: 0 6px;
+    }
+    b {
+      grid-column: 1 / -1;
+      margin: 0;
+      padding: 0;
+    }
+  }
 }
 @media (max-width: 760px) {
   .timeline {
