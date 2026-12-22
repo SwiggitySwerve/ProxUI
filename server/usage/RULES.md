@@ -439,17 +439,22 @@ The live file is attached with `mode=ro` (the scratch connection opens with nume
 URIs), so SQLite refuses every write to it with SQLITE_READONLY. Tests pin that
 refusal and the live file and WAL byte-identical.
 
-The writer is held only for one step: measured on a 350 MB copy of production,
-median 0.6 ms, p99 2 ms, worst 18 ms (the final commit). The report carries
+The writer is held only for one step: measured on an 800 MB copy of production,
+p99 2 ms, worst 81 ms (the final commit, which flushes the page cache; 364 ms at
+3.2 GB). The report carries
 `snapshot: {steps, rows, maxStepMs}`. An open snapshot pins the live WAL (it
 cannot reset past the snapshot's read mark), so a copy is abandoned with an error
 after `maxSnapshotMs` (2 hours of wall time) and is always closed before its file is
 removed. The bound is an abort signal on every admission and pacing wait, so
 sustained IO pressure cannot hold the snapshot open past it. The scratch database uses `synchronous=OFF`,
-`temp_store=MEMORY` and a 32 MB cache: a multi-row INSERT keeps a statement
-journal of every page it dirties, which went to a temp file at ~25x the database
-size in writes before this was set. Revisit the cache and the 2-hour bound before
-the database reaches 2 GB.
+`temp_store=MEMORY` and a cache of a sixth of the database, at least 32 MB. A
+multi-row INSERT keeps a statement journal of every page it dirties, which went to a
+temp file at ~25x the database size in writes before this was set. The cache must hold
+most of the random-key indexes, or their pages are re-read and re-written for every row:
+with a fixed 32 MB, an 800 MB copy took 29 minutes at the 4 MB/s budget and a 1.6 GB
+one would have passed the 2-hour bound. Now they take 6 and 14, and 3.2 GB takes 38.
+The container's `/dev/shm` (`ShmSize=6g`) holds a database of about 5.8 GB. The upload
+is one PUT, which S3 limits to 5 GB: move to multipart before the database gets there.
 
 Object keys are `usage/daily/usage-YYYYMMDD.sqlite` in UTC and, on Sundays,
 `usage/weekly/usage-YYYYMMDD.sqlite`. Configure bucket lifecycle expiration at
