@@ -39,19 +39,18 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     gap: 8px;
   }
   i {
-    width: 24px;
-    height: 8px;
-    border-radius: 99px;
-    background: var(--text-primary);
+    width: 22px;
+    border-top: 2px solid var(--text-primary);
   }
   i[data-mark='empty'] {
-    height: 2px;
-    background: $low;
+    border-top: 2px dotted $low;
   }
   i[data-mark='reset'] {
-    width: 3px;
-    height: 16px;
-    border-radius: 0;
+    width: 7px;
+    height: 7px;
+    border: 0;
+    border-radius: 50%;
+    background: var(--text-primary);
   }
 }
 [data-soon] {
@@ -893,53 +892,60 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     stroke-width: 2;
   }
 }
-.runway,
-.runwayText {
+.slope {
   position: relative;
-  min-width: 0;
-  min-height: 38px;
-}
-.runwayText {
   display: flex;
   align-items: center;
+  min-width: 0;
+  min-height: 52px;
+  svg {
+    display: block;
+    width: 100%;
+    overflow: visible;
+  }
+  text {
+    fill: var(--text-secondary);
+    font-size: 12.5px;
+  }
+}
+.slopeText {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  min-height: 38px;
   padding: 6px 0 6px 14px;
   color: var(--text-secondary);
   font-size: 13px;
 }
-.runway i {
+.slopeNow {
   position: absolute;
-  top: 50%;
-}
-.runwayNow {
-  height: 100%;
+  inset-block: 0;
   border-left: 1px solid var(--text-tertiary);
-  transform: translateY(-50%);
 }
-.runwayBar {
-  height: 8px;
-  border-radius: 99px;
-  background: var(--pool-accent);
-  transform: translateY(-50%);
+.slopeFill {
+  fill: var(--pool-accent);
+  opacity: 0.16;
 }
-.runwayEmpty {
-  height: 2px;
-  background: $low;
-  transform: translateY(-50%);
+.slopeLine,
+.slopeDry,
+.slopeRise {
+  fill: none;
+  stroke: var(--pool-accent);
+  stroke-width: 2.2;
+  stroke-linecap: round;
 }
-.runwayReset {
-  width: 3px;
-  height: 18px;
-  margin-left: -1px;
-  background: var(--pool-accent);
-  transform: translateY(-50%);
+.slopeDry {
+  stroke: $low;
+  stroke-width: 2;
+  stroke-dasharray: 0 5;
 }
-.runwayNote {
-  position: absolute;
-  top: 50%;
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  white-space: nowrap;
-  transform: translateY(-50%);
+.slopeRise {
+  stroke-width: 1.5;
+  stroke-dasharray: 3 3;
+  stroke-linecap: butt;
+}
+.slopeDot {
+  fill: var(--pool-accent);
 }
 .cursorLayer {
   position: absolute;
@@ -1059,11 +1065,8 @@ $ledger-mid: minmax(150px, 1.5fr) minmax(116px, 1fr) 118px 122px minmax(104px, 1
     .account .gutter {
       padding: 10px 0 0;
     }
-    .runway,
-    .runwayText {
+    .slopeText {
       min-height: 34px;
-    }
-    .runwayText {
       padding: 0 0 8px 24px;
     }
   }
