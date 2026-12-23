@@ -7,13 +7,14 @@ afterEach(cleanupHarnesses);
 const auth = { Authorization: 'Bearer synthetic-management-key' };
 
 /** The real handler, store and collector over a fake CLI-Proxy; only the clock is synthetic. */
-function app() {
+function app(deps: { rereadWaitMs?: number } = {}) {
   const h = harness();
   const handler = createHandler({
     store: h.store,
     collector: h.collector,
     keyFile: h.keyFile,
     now: h.now,
+    ...deps,
   });
   const call = (path: string, init: RequestInit & { auth?: boolean } = {}) =>
     handler(
@@ -293,6 +294,125 @@ describe('POST /v1/inventory/sync', () => {
     const response = await a.sync({ reason: 'add' });
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ added: 1 });
+  });
+});
+
+describe('signing an account in again', () => {
+  const signedIn = (digest: string, adoptedAt: string) => ({
+    ...file('codex', digest),
+    adopted_at: adoptedAt,
+  });
+  const OLD = '2026-12-12T22:57:20Z';
+  const NEW = '2026-12-23T02:07:51Z';
+  const limited = { status_code: 429, header: { 'Retry-After': ['3600'] }, body: '' };
+  const readsOf = (a: ReturnType<typeof app>, digest: string) =>
+    a.usageCalls().filter((call) => call.body?.authIndex === digest).length;
+  /** One collected account whose old login is held for an hour. */
+  async function held(a: ReturnType<typeof app>) {
+    a.lists['codex-primary'] = [signedIn('a', OLD)];
+    a.answers.set('a', limited);
+    await a.collector.refresh();
+    expect(readsOf(a, 'a')).toBe(1);
+    expect(a.collector.issues).toHaveLength(1);
+    a.advance(15 * 60_000);
+  }
+
+  test('reads it before answering, though the old login was told to wait, and clears its warning', async () => {
+    const a = app();
+    await held(a);
+    // Renewing the same login changes nothing: the provider's wait still holds.
+    a.lists['codex-primary'] = [{ ...signedIn('a', OLD), last_refresh: 'renewed' }];
+    await a.sync({ reason: 'change' });
+    expect(readsOf(a, 'a')).toBe(1);
+    a.advance(2000);
+    a.answers.delete('a');
+    a.lists['codex-primary'] = [signedIn('a', NEW)];
+    expect((await a.sync({ reason: 'add' })).status).toBe(200);
+    expect(readsOf(a, 'a')).toBe(2);
+    expect(a.row(a.idOf('a'))?.lastErrorAtMs).toBeNull();
+    expect(a.collector.issues).toEqual([]);
+  });
+
+  test('keeps the warning while another account of that provider still fails', async () => {
+    const a = app();
+    await held(a);
+    a.answers.set('b', limited);
+    a.answers.delete('a');
+    a.lists['codex-primary'] = [signedIn('a', OLD), signedIn('b', OLD)];
+    await a.sync({ reason: 'add' });
+    await until(() => a.row(a.idOf('b'))?.lastErrorAtMs != null);
+    a.advance(2000);
+    a.lists['codex-primary'] = [signedIn('a', NEW), signedIn('b', OLD)];
+    await a.sync({ reason: 'add' });
+    expect(a.row(a.idOf('a'))?.lastErrorAtMs).toBeNull();
+    expect(a.collector.issues).toHaveLength(1);
+  });
+
+  test("the old login's late 429 does not hold the new one", async () => {
+    const a = app();
+    a.lists['codex-primary'] = [signedIn('a', OLD)];
+    await a.collector.refresh();
+    a.advance(5 * 60_000);
+    a.answers.set('a', limited);
+    const gate = Promise.withResolvers<void>();
+    a.hooks.usage = () => gate.promise;
+    const old = a.collector.refreshAccount(a.idOf('a'));
+    const before = readsOf(a, 'a');
+    await until(() => readsOf(a, 'a') === before + 1);
+    a.answers.delete('a');
+    a.lists['codex-primary'] = [signedIn('a', NEW)];
+    const answered = a.sync({ reason: 'add' });
+    await until(() => a.signals.at(-1)!.signal.aborted);
+    a.hooks.usage = undefined;
+    gate.resolve();
+    expect(await old).toBe(false);
+    await answered;
+    expect(readsOf(a, 'a')).toBe(before + 2);
+    expect(a.collector.rateLimitedUntilMs(a.idOf('a'))).toBeNull();
+    expect(a.collector.issues).toEqual([]);
+  });
+
+  test('a collection that finds the new sign-in first reads it too', async () => {
+    const a = app();
+    await held(a);
+    a.answers.delete('a');
+    a.lists['codex-primary'] = [signedIn('a', NEW)];
+    await a.collector.refresh();
+    expect(readsOf(a, 'a')).toBe(2);
+    expect(a.collector.issues).toEqual([]);
+  });
+
+  test('waits for the read even when another poll noticed the new sign-in first', async () => {
+    const a = app();
+    await held(a);
+    a.answers.delete('a');
+    const gate = Promise.withResolvers<void>();
+    a.hooks.usage = () => gate.promise;
+    a.lists['codex-primary'] = [signedIn('a', NEW)];
+    await a.call('/v1/inventory');
+    await until(() => readsOf(a, 'a') === 2);
+    a.advance(2000);
+    let answered = false;
+    const answer = a.sync({ reason: 'add' }).then(() => (answered = true));
+    await Bun.sleep(20);
+    expect(answered).toBe(false);
+    gate.resolve();
+    await answer;
+    expect(a.row(a.idOf('a'))?.lastErrorAtMs).toBeNull();
+    expect(readsOf(a, 'a')).toBe(2);
+  });
+
+  test('a slow provider does not keep the page waiting', async () => {
+    const a = app({ rereadWaitMs: 10 });
+    await held(a);
+    a.answers.delete('a');
+    const gate = Promise.withResolvers<void>();
+    a.hooks.usage = () => gate.promise;
+    a.lists['codex-primary'] = [signedIn('a', NEW)];
+    expect((await a.sync({ reason: 'add' })).status).toBe(200);
+    expect(a.row(a.idOf('a'))?.lastErrorAtMs).not.toBeNull();
+    gate.resolve();
+    await until(() => a.row(a.idOf('a'))?.lastErrorAtMs === null);
   });
 });
 
