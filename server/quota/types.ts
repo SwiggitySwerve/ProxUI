@@ -49,11 +49,11 @@ export interface InventoryChange {
 }
 
 /**
- * One inventory reconcile: membership changes plus `replanned`, accounts whose sign-in now names a
- * different plan (an upgrade or downgrade), each worth reading at once.
+ * One inventory reconcile: membership changes plus `reread`, accounts worth reading at once because
+ * they were signed in again or their sign-in now names a different plan (an upgrade or downgrade).
  */
 export interface InventorySync extends InventoryChange {
-  replanned: string[];
+  reread: string[];
 }
 
 export interface QuotaSourceView {

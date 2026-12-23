@@ -74,6 +74,8 @@ export function harness() {
     usage: undefined as
       undefined | ((authIndex: string, signal: AbortSignal) => Promise<void> | void),
   };
+  /** The provider's answer to a credential's usage read, fixed when the request arrives. */
+  const answers = new Map<string, unknown>();
   const credentialReads: Record<InstanceId, number> = { 'codex-primary': 0, 'claude-primary': 0 };
   const sleeps: number[] = [];
   const fetcher = Object.assign(
@@ -99,8 +101,9 @@ export function harness() {
       }
       const authIndex = String(body?.authIndex);
       signals.push({ authIndex, signal: init!.signal! });
+      const answer = answers.get(authIndex) ?? { status_code: 200, body: codexUsage };
       await hooks.usage?.(authIndex, init!.signal!);
-      return Response.json({ status_code: 200, body: codexUsage });
+      return Response.json(answer);
     },
     { preconnect: () => {} }
   ) satisfies typeof fetch;
@@ -139,6 +142,7 @@ export function harness() {
     calls,
     signals,
     hooks,
+    answers,
     sleeps,
     credentialReads,
     idOf,

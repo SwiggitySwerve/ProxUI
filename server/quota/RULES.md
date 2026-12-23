@@ -71,6 +71,10 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   ChatGPT renews on an upgrade or downgrade); that change also lifts the account's billing gate.
   Without it, an upgrade waited for the next collection, which a manual refresh inside the
   4-minute limit does not start.
+  An account signed in again (the hub's `adopted_at` moved; renewing the same login keeps it) is
+  read at once too, and nothing that held its old login applies: a 429's Retry-After, the 20 s
+  floor and Claude's 90 s spacing are lifted, and a read in flight with the old login is dropped.
+  A sync answers once those reads are done, or after 5 s, so the page reloads into the new reading.
 - Retiring an account clears its email, replaces its name and stamps `retiredAtMs` in the same
   transaction; coming back restores them. A credential the user deleted by name (delete sync)
   that a fresh validated inventory confirms gone is purged at once, children first. Any other
@@ -170,7 +174,9 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   status, retry-after seconds and header names. A 429 with a Retry-After holds that account
   until then: no collection, targeted refresh or claim check reads it (a read queued behind the
   collection that got the 429 included), and its issue stays raised. The hold is in memory: after
-  a restart the first read of an account may get a new 429 and hold. Two usage reads of one
+  a restart the first read of an account may get a new 429 and hold. Signing in again ends it. A
+  good targeted read drops its provider's failed-read issue once no other account of that provider
+  on that source still fails. Two usage reads of one
   Claude account, by any path, are at least 90 s apart (`CLAUDE_READ_SPACING_MS`), across a
   restart too (from its newest stored reading or failure); only a claim's own read after its
   send is exempt, and a collection's read started after a queued read was asked for is that read.

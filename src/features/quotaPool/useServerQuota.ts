@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import type { ServerAccount } from '@/domain/quotaPool/accounts';
 import type { SourceSession } from '@/services/api/sourceSession';
 import { sourceQuotaStore } from '@/stores/sourceQuotaStores';
+import { useCredentialInventoryStore } from '@/stores/useCredentialInventoryStore';
 import { servedByServer, useServerAccountsStore } from '@/stores/useServerAccountsStore';
 import type { AuthFileItem } from '@/types';
 import { onPoolAccountRefreshed } from './accountSync';
@@ -10,17 +11,21 @@ import { projectServerAccounts, serverAccountFor } from './serverQuota';
 
 /**
  * Holds the one accounts poller while a page is mounted (about 30 s while visible, and on focus).
- * A claim from any page has the server re-read the account (accountSync.ts), and the readings
- * are fetched again right after.
+ * A claim from any page has the server re-read the account (accountSync.ts), and a credential
+ * change commits a new inventory once the server has synced it (which reads an account signed in
+ * again); the readings are fetched again right after either.
  */
 export function useServerAccountsPoller() {
   useEffect(() => {
     const release = useServerAccountsStore.getState().acquire();
-    const unlisten = onPoolAccountRefreshed(
-      () => void useServerAccountsStore.getState().pollFresh()
-    );
+    const pollFresh = () => void useServerAccountsStore.getState().pollFresh();
+    const unlisten = onPoolAccountRefreshed(pollFresh);
+    const unsubscribe = useCredentialInventoryStore.subscribe((current, previous) => {
+      if (current.revision !== previous.revision) pollFresh();
+    });
     return () => {
       unlisten();
+      unsubscribe();
       release();
     };
   }, []);

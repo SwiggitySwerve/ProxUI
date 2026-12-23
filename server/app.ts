@@ -16,6 +16,11 @@ import { parsePoolProfile, parsePoolProfileKey, validProfileWindows } from './qu
 
 /** `GET /v1/inventory` re-reads the sources when the last read is older than this. */
 const INVENTORY_FRESH_MS = 5000;
+/**
+ * How long a sync answer waits for the reads of accounts signed in again: the page reloads on the
+ * answer, so it then shows the new reading. A slower read shows on the page's next poll.
+ */
+const REREAD_WAIT_MS = 5000;
 const MAX_SYNC_BODY_BYTES = 256 * 1024;
 const MAX_PROFILE_BODY_BYTES = 32 * 1024;
 const MAX_DELETED_NAMES = 200;
@@ -47,6 +52,7 @@ export interface AppDependencies {
   /** Reset claims and their events; the routes exist only when it is supplied. */
   claims?: ResetClaims;
   now?: () => number;
+  rereadWaitMs?: number;
 }
 
 export function parseOptions(params: URLSearchParams, nowMs: number): DashboardOptions {
@@ -126,7 +132,20 @@ export function createHandler({
   keyFile,
   claims,
   now = Date.now,
+  rereadWaitMs = REREAD_WAIT_MS,
 }: AppDependencies) {
+  /** The reads of accounts signed in again that are still running, whichever request found them. */
+  let rereading: Promise<unknown> | null = null;
+  const readChanged = ({ reread, added }: InventorySync) => {
+    const reads = collector.pollAdded(reread).catch(() => {});
+    if (reread.length) {
+      const all: Promise<unknown> = Promise.all([rereading, reads]).then(() => {
+        if (rereading === all) rereading = null;
+      });
+      rereading = all;
+    }
+    void reads.then(() => collector.pollAdded(added)).catch(() => {});
+  };
   const fullRefresh = () => {
     // Collection owns single-flight behavior, rate limits and sanitized failures.
     void collector.refresh().catch(() => console.error('Quota collection failed'));
@@ -330,7 +349,7 @@ export function createHandler({
           // nothing and leaves the last known inventory in place.
           try {
             const change = await collector.syncInventory();
-            void collector.pollAdded([...change.added, ...change.replanned]).catch(() => {});
+            readChanged(change);
           } catch {
             console.error('Quota inventory reconcile failed');
           }
@@ -374,7 +393,15 @@ export function createHandler({
             deletedNames: parsed.reason === 'delete' ? parsed.deletedNames : [],
             ...(parsed.instanceId === undefined ? {} : { instanceId: parsed.instanceId }),
           });
-          void collector.pollAdded([...change.added, ...change.replanned]).catch(() => {});
+          readChanged(change);
+          if (rereading) {
+            let timer: ReturnType<typeof setTimeout> | undefined;
+            const waited = new Promise<void>((resolve) => {
+              timer = setTimeout(resolve, rereadWaitMs);
+            });
+            await Promise.race([rereading, waited]);
+            clearTimeout(timer);
+          }
           if (collector.inventorySources.every((source) => source.state === 'unavailable')) {
             return json({ error: 'Credential inventory is unavailable' }, 503);
           }

@@ -171,6 +171,8 @@ interface InventoryAccount {
   chatgptAccountId: string | null;
   /** The plan the sign-in names (Codex `id_token.plan_type`); null when it names none. */
   signInPlan: string | null;
+  /** When the hub took on this login (`adopted_at`); renewing it keeps the time. Null if unknown. */
+  signedInAt: string | null;
 }
 
 interface InventoryGroup {
@@ -271,6 +273,7 @@ function inventory(payload: unknown, provider: PoolProviderId, nowMs: number): I
         isRecord(file.id_token) && boundedString(file.id_token.plan_type, 64)
           ? file.id_token.plan_type
           : null,
+      signedInAt: boundedString(file.adopted_at, 64) ? file.adopted_at : null,
       account: {
         id,
         provider,
@@ -489,6 +492,8 @@ export class QuotaCollector {
   private readonly billingAttempts = new Map<string, number>();
   /** The plan each account's sign-in named at the last inventory read (`signInPlan`). */
   private readonly signInPlans = new Map<string, string>();
+  /** When each account's login was made, at the last inventory read (`signedInAt`). */
+  private readonly signedInAt = new Map<string, string | null>();
   private readonly latestBilling = new Map<string, AccountBilling>();
   private readonly latestWindows = new Map<string, AccountQuotaWindow[]>();
   /** Each account's last pool samples, compared with the next poll's (`planChangeSuspected`). */
@@ -883,7 +888,7 @@ export class QuotaCollector {
     }
     this.lastSyncStartedAtMs = this.now();
     const signal = this.syncController.signal;
-    const change: InventorySync = { added: [], removed: [], purged: [], replanned: [] };
+    const change: InventorySync = { added: [], removed: [], purged: [], reread: [] };
     const fresh = new Set<string>();
     await Promise.all(
       this.collectionSources.map(async (source) => {
@@ -907,7 +912,7 @@ export class QuotaCollector {
         change.added.push(...applied.change.added);
         change.removed.push(...applied.change.removed);
         change.purged.push(...applied.change.purged);
-        change.replanned.push(...applied.change.replanned);
+        change.reread.push(...applied.change.reread);
       })
     );
     // Accounts an earlier read already retired, whose names are no longer on disk. Purged only
@@ -939,6 +944,7 @@ export class QuotaCollector {
       this.profileAttempts.delete(id);
       this.billingAttempts.delete(id);
       this.signInPlans.delete(id);
+      this.signedInAt.delete(id);
       this.latestBilling.delete(id);
       this.latestWindows.delete(id);
       this.latestPoolSamples.delete(id);
@@ -961,12 +967,52 @@ export class QuotaCollector {
   }
 
   /**
-   * One targeted poll for each newly added (or replanned) account, one after another so a bulk
-   * upload cannot burst the provider's usage endpoint. Separate from the inventory sync, which
-   * never calls a usage API.
+   * One targeted poll for each account a sync found new or worth re-reading, one after another so
+   * a bulk upload cannot burst the provider's usage endpoint. Separate from the inventory sync,
+   * which never calls a usage API.
    */
   async pollAdded(accountIds: readonly string[]): Promise<void> {
-    for (const id of accountIds) await this.refreshAccount(id).catch(() => false);
+    for (const id of accountIds) {
+      // A read already in flight may use the login that was just replaced: it is not this one.
+      await this.accountFlights.get(id)?.catch(() => false);
+      await this.refreshAccount(id).catch(() => false);
+    }
+  }
+
+  /**
+   * The account was signed in again. What held its old login back says nothing about the new one:
+   * a 429's wait goes with the login it was given to (Anthropic answers a new login while the old
+   * one's hour still runs). A read still in flight with the old login is dropped, so its late
+   * answer cannot hold the new one.
+   */
+  private releaseHolds(accountId: string): void {
+    this.pollControllers.get(accountId)?.forEach((controller) => controller.abort());
+    this.rateLimitedUntil.delete(accountId);
+    this.accountAttempts.delete(accountId);
+    this.claudeReads.delete(accountId);
+    const exhausted = this.exhaustedPolls.get(accountId);
+    if (exhausted) exhausted.readNext = true;
+  }
+
+  /** Drops a source's failed-read issue once none of its accounts of that provider still fails. */
+  private settleQuotaIssue(source: CollectionSource, provider: PoolProviderId): void {
+    const failing = this.store
+      .listAccounts()
+      .some(
+        (account) =>
+          account.instanceId === source.instanceId &&
+          account.provider === provider &&
+          !account.retired &&
+          !account.disabled &&
+          account.lastErrorAtMs !== null
+      );
+    if (failing) return;
+    this.currentIssues = this.currentIssues.filter(
+      (issue) =>
+        issue.instanceId !== source.instanceId ||
+        issue.provider !== provider ||
+        issue.code !== 'quota-unavailable'
+    );
   }
 
   refresh(): Promise<void> {
@@ -1139,7 +1185,7 @@ export class QuotaCollector {
         const found = await this.inventoryEntry(source, current, signal);
         if (!found) return false;
         const { key, entry } = found;
-        return await this.pollAccount(
+        const read = await this.pollAccount(
           current,
           entry.authIndex,
           source,
@@ -1151,6 +1197,10 @@ export class QuotaCollector {
           // subscription shows at once.
           TARGETED_PLAN_FLOOR_MS
         );
+        // A collection rebuilds the issues itself; between two, a good read must not leave the
+        // failure it recovered from on screen.
+        if (read) this.settleQuotaIssue(source, stored.provider);
+        return read;
       } catch {
         if (!signal.aborted) this.addIssue(source, stored.provider, 'quota-unavailable');
         return false;
@@ -1921,7 +1971,7 @@ export class QuotaCollector {
     if (seq < (this.appliedInventorySeq.get(id) ?? 0)) return null;
     this.appliedInventorySeq.set(id, seq);
     const pending: (InventoryAccount & { source: CollectionSource; key: string })[] = [];
-    const change: InventorySync = { added: [], removed: [], purged: [], replanned: [] };
+    const change: InventorySync = { added: [], removed: [], purged: [], reread: [] };
     const confirmed: PoolProviderId[] = [];
     const namesBefore = new Map(
       this.store
@@ -1951,6 +2001,14 @@ export class QuotaCollector {
         change.added.push(...changed.added);
         change.removed.push(...changed.removed);
         change.purged.push(...changed.purged);
+        const reread = new Set<string>();
+        for (const { account, signedInAt } of accounts) {
+          const before = this.signedInAt.get(account.id);
+          this.signedInAt.set(account.id, signedInAt);
+          if (before === undefined || signedInAt === null || before === signedInAt) continue;
+          this.releaseHolds(account.id);
+          if (!account.disabled) reread.add(account.id);
+        }
         for (const { account, signInPlan } of accounts) {
           if (signInPlan === null) continue;
           const before = this.signInPlans.get(account.id);
@@ -1961,8 +2019,9 @@ export class QuotaCollector {
           // the renewal must not hold this read back for 20 s, with nothing to retry it.
           this.billingAttempts.delete(account.id);
           this.accountAttempts.delete(account.id);
-          if (!account.disabled) change.replanned.push(account.id);
+          if (!account.disabled) reread.add(account.id);
         }
+        change.reread.push(...reread);
         confirmed.push(provider);
         this.inventoryStates.set(this.stateKey(source, provider), 'ok');
         this.currentIssues = this.currentIssues.filter(
