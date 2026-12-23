@@ -9,13 +9,7 @@ import {
   type ReactNode,
 } from 'react';
 import { createPortal } from 'react-dom';
-import type {
-  AccountQuotaWindow,
-  PoolAccount,
-  PoolDashboard,
-  PoolTrace,
-  QuotaPool,
-} from '@/domain/quotaPool/types';
+import type { PoolAccount, PoolDashboard, PoolTrace, QuotaPool } from '@/domain/quotaPool/types';
 import { HOUR_MS } from '@/utils/time/durations';
 import {
   chartGeometry,
@@ -27,6 +21,13 @@ import {
   type ChartMode,
 } from './chartGeometry';
 import { ChartXAxis } from './ChartXAxis';
+import {
+  accountSlope,
+  SLOPE_BOTTOM,
+  SLOPE_HEIGHT,
+  SLOPE_TOP,
+  slopeLabels,
+} from './model/accountSlope';
 import { traceAt } from './model/timeline';
 import { PoolTracePaths } from './PoolTracePaths';
 import { poolKey } from './poolOrder';
@@ -365,7 +366,7 @@ export function TimelineKey() {
   return (
     <p className={v.key}>
       <span>{t('quota_pool.timeline_key')}</span>
-      {(['lasts', 'empty', 'reset'] as const).map((mark) => (
+      {(['left', 'empty', 'reset'] as const).map((mark) => (
         <span key={mark}>
           <i data-mark={mark} aria-hidden="true" />
           {t(`quota_pool.timeline_key_${mark}`)}
@@ -375,30 +376,12 @@ export function TimelineKey() {
   );
 }
 
-/** How long an account lasts: a bar until it runs out, a thin line while empty, a mark at its reset. */
-export function Runway({
-  account,
-  limits,
-  spent,
-}: {
-  account: PoolAccount;
-  /** The limits beside the counted one, lowest first. */
-  limits: readonly AccountQuotaWindow[];
-  spent: boolean;
-}) {
-  const { t, moment, limitName } = useQuotaFormat();
+/** One account's quota ahead: a line falling to empty, dots while it is, and its return at the reset. */
+export function AccountSlopeLine({ account }: { account: PoolAccount }) {
+  const { t, moment, day } = useQuotaFormat();
   const scale = useContext(TimelineScale);
   const { width, fromMs, toMs, nowMs, mode } = scale;
-  const { emptyAtMs, resetAtMs } = account;
-  const blocked = limits.find(
-    (limit) => limit.remainingPercent === 0 && (limit.resetAtMs === null || limit.resetAtMs > nowMs)
-  );
-  const usable = !spent && account.resets ? account.resets.usable : 0;
-  const note = blocked
-    ? t('quota_pool.limit_used_up', { limit: limitName(blocked) })
-    : usable > 0
-      ? `${t('quota_pool.resets')} · ${t('quota_pool.reset_usable_part', { usable })}`
-      : null;
+  const { emptyAtMs, resetAtMs, remainingPercent } = account;
   const facts = [
     account.status === 'ok' &&
       (emptyAtMs === null
@@ -407,48 +390,77 @@ export function Runway({
           ? t('quota_pool.empty_now')
           : `${t('quota_pool.runs_out')} ${moment(emptyAtMs)}`),
     resetAtMs !== null && t('quota_pool.limit_resets', { date: moment(resetAtMs) }),
-  ].filter((fact) => fact !== false);
-  // Rate views end just after now, and an earlier range before it: neither has room for a runway.
-  if (account.status !== 'ok' || mode !== 'remaining' || nowMs < fromMs || nowMs >= toMs)
-    return (
-      <span className={v.runwayText}>
-        {account.disabled ? null : [note, ...facts].filter(Boolean).join(' · ')}
-      </span>
-    );
-  const at = (ms: number) => Math.max(0, Math.min(width, toX(scale, ms)));
-  const now = at(nowMs);
-  const endMs = resetAtMs ?? toMs;
-  const emptyNow = emptyAtMs !== null && emptyAtMs <= nowMs;
-  const lasts = emptyNow ? now : at(Math.min(emptyAtMs ?? endMs, endMs));
-  const reset = at(endMs);
-  const resetInside = resetAtMs !== null && resetAtMs <= toMs;
-  const resetText =
-    resetAtMs === null ? '' : t('quota_pool.limit_resets', { date: moment(resetAtMs) });
-  const fits = (text: string, room: number) => text.length * 6.6 + 16 < room;
+  ]
+    .filter((fact) => fact !== false)
+    .join(' · ');
+  // Rate views end just after now, and an earlier range before it: neither has room ahead.
+  if (
+    account.status !== 'ok' ||
+    remainingPercent === null ||
+    mode !== 'remaining' ||
+    nowMs < fromMs ||
+    nowMs >= toMs
+  )
+    return <span className={v.slopeText}>{account.disabled ? null : facts}</span>;
+  const slope = accountSlope({
+    percent: remainingPercent,
+    endPercent:
+      account.resetFromPoints == null || account.plan.capacityPoints <= 0
+        ? null
+        : (account.resetFromPoints / account.plan.capacityPoints) * 100,
+    emptyAtMs,
+    resetAtMs,
+    nowMs,
+    toMs,
+    x: (atMs) => toX(scale, atMs),
+  });
+  const { now, end, dry, reset } = slope;
+  const words = (key: 'out' | 'back' | 'lasts', atMs: number) =>
+    [moment(atMs), day(atMs)].map((date) => t(`quota_pool.timeline_${key}`, { date }));
+  const labels = slopeLabels(
+    slope,
+    {
+      out:
+        emptyAtMs === null
+          ? null
+          : emptyAtMs <= nowMs
+            ? [t('quota_pool.empty_now')]
+            : words('out', emptyAtMs),
+      back: resetAtMs === null ? null : words('back', resetAtMs),
+      lasts: resetAtMs === null ? null : words('lasts', resetAtMs),
+    },
+    width
+  );
   return (
-    <span className={v.runway} data-runway="">
-      <span className={styles.srOnly}>{[note, ...facts].filter(Boolean).join(' · ')}</span>
-      <span aria-hidden="true">
-        <i className={v.runwayNow} style={{ left: now }} />
-        {note &&
-          (fits(note, now) ? (
-            <span className={v.runwayNote} style={{ right: `calc(100% - ${now - 10}px)` }}>
-              {note}
-            </span>
-          ) : null)}
-        {lasts < reset && (
-          <i className={v.runwayEmpty} style={{ left: lasts, width: reset - lasts }} />
+    <span className={v.slope}>
+      <span className={styles.srOnly}>{facts}</span>
+      <i className={v.slopeNow} style={{ left: now.x }} aria-hidden="true" />
+      <svg viewBox={`0 0 ${width} ${SLOPE_HEIGHT}`} height={SLOPE_HEIGHT} aria-hidden="true">
+        {end.x > now.x && (
+          <>
+            <path
+              className={v.slopeFill}
+              d={`M${now.x} ${SLOPE_BOTTOM}V${now.y}L${end.x} ${end.y}V${SLOPE_BOTTOM}Z`}
+            />
+            <path className={v.slopeLine} d={`M${now.x} ${now.y}L${end.x} ${end.y}`} />
+          </>
         )}
-        {!emptyNow && (
-          <i className={v.runwayBar} style={{ left: now, width: Math.max(3, lasts - now) }} />
+        {dry && <path className={v.slopeDry} d={`M${dry.from} ${SLOPE_BOTTOM}H${dry.to}`} />}
+        {reset !== null && (
+          <>
+            <path
+              className={v.slopeRise}
+              d={`M${reset} ${dry ? SLOPE_BOTTOM : end.y}V${SLOPE_TOP}`}
+            />
+            <circle className={v.slopeDot} cx={reset} cy={SLOPE_TOP} r="3" />
+          </>
         )}
-        {resetInside && <i className={v.runwayReset} style={{ left: reset }} />}
-        {resetInside && fits(resetText, width - reset) && (
-          <span className={v.runwayNote} style={{ left: reset + 8 }}>
-            {resetText}
-          </span>
-        )}
-      </span>
+        {labels.map((label) => (
+          <text key={label.text} x={label.x} y={label.y} textAnchor={label.anchor}>
+            {label.text}
+          </text>
+        ))}
+      </svg>
     </span>
   );
 }

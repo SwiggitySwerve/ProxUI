@@ -268,7 +268,9 @@ test("an opened account's limits line up: names, bars and resets each on one row
   }
 });
 
-test('Timeline explains its bars, and an empty account has no bar', async ({ page }) => {
+test('Timeline explains its lines, and an empty account has only the dry stretch', async ({
+  page,
+}) => {
   const dashboard = buildFixtureDashboard();
   const claude = dashboard.pools.find((pool) => pool.provider === 'claude')!;
   const [account] = claude.accounts;
@@ -284,14 +286,14 @@ test('Timeline explains its bars, and an empty account has no bar', async ({ pag
     .locator('details > summary');
   await expect(rows).toHaveCount(2);
   const empty = rows.filter({ hasText: 'Empty now' });
-  await expect(empty.locator('[class*="runwayEmpty"]')).toHaveCount(1);
-  await expect(empty.locator('[class*="runwayBar"]')).toHaveCount(0);
+  await expect(empty.locator('[class*="slopeDry"]')).toHaveCount(1);
+  await expect(empty.locator('[class*="slopeLine"]')).toHaveCount(0);
   await expect(
-    rows.filter({ hasNotText: 'Empty now' }).locator('[class*="runwayBar"]')
+    rows.filter({ hasNotText: 'Empty now' }).locator('[class*="slopeLine"]')
   ).toHaveCount(1);
-  const key = page.getByText('Account bars show time, not percent left');
+  const key = page.getByText("Each account's line shows how much it has left");
   await expect(key).toBeVisible();
-  // Rate views draw no bars, so they need no key.
+  // Rate views draw no lines, so they need no key.
   await layoutButton(page, 'Burn rate').click();
   await expect(key).toHaveCount(0);
 });

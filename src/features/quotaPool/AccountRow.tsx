@@ -1,13 +1,18 @@
 import type { ReactNode } from 'react';
 import { IconAlertTriangle, IconChevronDown, IconClock } from '@/components/ui/icons';
-import type { AccountResets, PoolAccount, PoolDashboard } from '@/domain/quotaPool/types';
+import type {
+  AccountQuotaWindow,
+  AccountResets,
+  PoolAccount,
+  PoolDashboard,
+} from '@/domain/quotaPool/types';
 import { DAY_MS } from '@/utils/time/durations';
 import { Cell, LimitValue, QuotaBar, QuotaMeter } from './LimitValue';
 import { accountPoints, otherLimits } from './model/accountView';
 import type { QuotaLayout } from './model/viewState';
 import { ResetPoints } from './ResetPoints';
 import { isSpent } from './resetAccounts';
-import { Runway } from './Timeline';
+import { AccountSlopeLine } from './Timeline';
 import { useQuotaFormat } from './useQuotaFormat';
 import styles from './QuotaPoolPage.module.scss';
 import v from './QuotaViews.module.scss';
@@ -88,6 +93,37 @@ function AccountState({
   if (account.status === 'disabled')
     return <small className={v.state}>{t('quota_pool.account_status.disabled')}</small>;
   return null;
+}
+
+/** Under a Timeline account's name: another limit that blocks it, else the resets it can use. */
+function AccountNote({
+  account,
+  limits,
+  spent,
+  nowMs,
+}: {
+  account: PoolAccount;
+  limits: readonly AccountQuotaWindow[];
+  spent: boolean;
+  nowMs: number;
+}) {
+  const { t, limitName } = useQuotaFormat();
+  if (account.disabled) return null;
+  const blocked = limits.find(
+    (limit) => limit.remainingPercent === 0 && (limit.resetAtMs === null || limit.resetAtMs > nowMs)
+  );
+  if (blocked)
+    return (
+      <small className={v.state} data-tone="warning">
+        {t('quota_pool.limit_used_up', { limit: limitName(blocked) })}
+      </small>
+    );
+  const usable = !spent && account.resets ? account.resets.usable : 0;
+  return usable > 0 ? (
+    <small className={v.state}>
+      {t('quota_pool.resets')} · {t('quota_pool.reset_usable_part', { usable })}
+    </small>
+  ) : null;
 }
 
 /** One account: its row in the shown layout, opening to the same details in each. */
@@ -182,6 +218,9 @@ export function AccountRow({
       <IconChevronDown className={v.disclosure} size={16} aria-hidden="true" />
       <span className={v.identity}>
         <span className={v.accountName}>{name}</span> <small>{plan}</small>
+        {layout === 'timeline' && (
+          <AccountNote account={account} limits={limits} spent={spent} nowMs={dashboard.nowMs} />
+        )}
         <AccountState account={account} expired={expired} windowLabel={windowLabel} />
       </span>
     </>
@@ -232,7 +271,7 @@ export function AccountRow({
               {identity}
               {left(false)}
             </span>
-            <Runway account={account} limits={limits} spent={spent} />
+            <AccountSlopeLine account={account} />
           </>
         )}
         {layout === 'columns' && (
