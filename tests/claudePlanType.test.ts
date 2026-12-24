@@ -59,7 +59,7 @@ describe('Claude plan type', () => {
 
   test.each([
     ['default_claude_max_20x', 'plan_max20'],
-    ['default_claude_max_5x', 'plan_max5'],
+    ['default_claude_max_5x', 'plan_max'],
     ['default_claude_ultra', 'plan_max20'],
     ['  DEFAULT_CLAUDE_ULTRA  ', 'plan_max20'],
     ['default_claude_max', 'plan_max'],
@@ -80,7 +80,7 @@ describe('Claude plan type', () => {
         account: { has_claude_max: true },
         organization: { rateLimitTier: 'default_claude_max_5x' },
       } as ClaudeProfileResponse)
-    ).toBe('plan_max5');
+    ).toBe('plan_max');
   });
 
   test.each(['default_claude_ai', 'unknown_tier', undefined])(

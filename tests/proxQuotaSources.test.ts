@@ -1221,6 +1221,49 @@ describe('fully used accounts and reset claims', () => {
     expect(account.plan).toBe('claude_pro');
   });
 
+  test('sign-in required hides a quota block without announcing a recovery', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    await f.collector.refresh();
+    const [account] = f.store.listAccounts();
+    f.advance(REFRESH_INTERVAL_MS);
+    f.inventories.set('source-a', {
+      files: [{ ...credential('claude'), quota_blocked: false, requires_sign_in: true }],
+    });
+    expect((await f.collector.syncInventory()).reread).toEqual([]);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(1);
+    f.inventories.set('source-a', blockedInventory(false));
+    expect((await f.collector.syncInventory()).reread).toEqual([account.id]);
+  });
+
+  test('a usage read started before recovery cannot consume the queued recheck', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    await f.collector.refresh();
+    const [account] = f.store.listAccounts();
+    f.advance(REFRESH_INTERVAL_MS);
+    const gate = Promise.withResolvers<void>();
+    f.delay(async (call) => {
+      if (call.body?.url === usageUrl) await gate.promise;
+    });
+    const older = f.collector.refreshAccount(account.id);
+    await until(() => usageReads(f) === 2);
+    f.inventories.set('source-a', blockedInventory(false));
+    const { reread } = await f.collector.syncInventory();
+    const queued = f.collector.pollAdded(reread);
+    gate.resolve();
+    await Promise.all([older, queued]);
+    expect(usageReads(f)).toBe(2);
+    f.responses.set(usageUrl, weeklyOnly);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(3);
+    expect(f.collector.exhausted.has(account.id)).toBe(false);
+  });
+
   test('hub recovery queues one reread without bypassing usage spacing or Retry-After', async () => {
     const f = fixture(['source-a']);
     f.inventories.set('source-a', blockedInventory(true));

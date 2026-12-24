@@ -187,8 +187,10 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   and at the earliest reset of either of its account-wide windows. A claimed reset or a restart
   has the next collection read it anyway (after a restart, a failed read waits for the next check).
   When the hub's `quota_blocked` changes from true to false, inventory sync queues one
-  targeted read of that enabled, exhausted account. A full collection can also detect the
-  change. The next collection takes over if read spacing or Retry-After prevented the read.
+  targeted read of that enabled, exhausted account. A sign-in requirement hides the block
+  and never counts as recovery. A full collection can also detect the change. Only a usage
+  read started after recovery can consume that request while the account remains exhausted.
+  The next collection takes over if read spacing or Retry-After prevented the read.
   Its newest reading stays current for two checks
   (`EXHAUSTED_STALE_MS`), so one failed check is not an error and its burn stays measured.
   Disabled/retired accounts are excluded. A failed inventory cannot look like

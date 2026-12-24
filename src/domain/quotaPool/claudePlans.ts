@@ -8,7 +8,7 @@ export const CLAUDE_PLANS = {
   claude_pro: pro,
   default_claude_pro: pro,
   default_claude_max: max,
-  default_claude_max_5x: { ...max, key: 'plan_max5' },
+  default_claude_max_5x: max,
   default_claude_max_20x: ultra,
   default_claude_ultra: ultra,
 };
@@ -24,8 +24,8 @@ export function claudePlanKey(tier: string | null): string | null {
  * have their own organization/flag precedence and cannot be inferred from a Max flag. */
 export function claudeMaxTierKey(tier: string): string | null {
   const key = claudePlanKey(tier);
-  if (key === 'plan_max' || key === 'plan_max5' || key === 'plan_max20') return key;
+  if (key === 'plan_max' || key === 'plan_max20') return key;
   if (tier.endsWith('claude_max_20x')) return ultra.key;
-  if (tier.endsWith('claude_max_5x')) return CLAUDE_PLANS.default_claude_max_5x.key;
+  if (tier.endsWith('claude_max_5x')) return max.key;
   return null;
 }

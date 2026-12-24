@@ -276,7 +276,11 @@ function inventory(payload: unknown, provider: PoolProviderId, nowMs: number): I
           ? file.id_token.plan_type
           : null,
       signedInAt: boundedString(file.adopted_at, 64) ? file.adopted_at : null,
-      quotaBlocked: typeof file.quota_blocked === 'boolean' ? file.quota_blocked : null,
+      // Sign-in required takes precedence over a block in ProxD's recovery stage.
+      quotaBlocked:
+        file.requires_sign_in !== true && typeof file.quota_blocked === 'boolean'
+          ? file.quota_blocked
+          : null,
       account: {
         id,
         provider,
@@ -541,13 +545,13 @@ export class QuotaCollector {
   /**
    * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
    * its last read) unless `resumeAtMs`, when one of its windows resets, comes first. `failed`: that
-   * last read failed, so its issue stays raised while the account is skipped. `readNext`: a reset,
-   * sign-in or hub recovery calls for an earlier read. Until a read says the account is
-   * still fully used, it keeps only the longer staleness.
+   * last read failed, so its issue stays raised while the account is skipped. `readAfterSeq`
+   * requests a read after a reset, sign-in or hub recovery. An older read still in flight
+   * cannot satisfy it, even when both started in the same millisecond.
    */
   private readonly exhaustedPolls = new Map<
     string,
-    { resumeAtMs: number; checkAtMs: number; failed?: boolean; readNext?: boolean }
+    { resumeAtMs: number; checkAtMs: number; failed?: boolean; readAfterSeq?: number }
   >();
   /** Codex credit expiries from the details endpoint, keyed by account, with the count they list. */
   private readonly latestResetCredits = new Map<string, { expiries: number[]; atMs: number }>();
@@ -996,7 +1000,7 @@ export class QuotaCollector {
     this.accountAttempts.delete(accountId);
     this.claudeReads.delete(accountId);
     const exhausted = this.exhaustedPolls.get(accountId);
-    if (exhausted) exhausted.readNext = true;
+    if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
   }
 
   /** Drops a source's failed-read issue once none of its accounts of that provider still fails. */
@@ -1166,7 +1170,7 @@ export class QuotaCollector {
     if (this.rateLimitedUntilMs(accountId) !== null) {
       // The provider asked to wait: a claim's read is left to the first collection after that.
       const exhausted = options.force ? this.exhaustedPolls.get(accountId) : undefined;
-      if (exhausted) exhausted.readNext = true;
+      if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
       return Promise.resolve(false);
     }
     if (!options.force && this.floorUntil(accountId) > this.now()) return Promise.resolve(false);
@@ -1217,7 +1221,7 @@ export class QuotaCollector {
       // its own read brought (the provider can lag), the next collection reads it again. The entry
       // stays, so a failed read here keeps the longer staleness rather than showing an error.
       const exhausted = options.force ? this.exhaustedPolls.get(accountId) : undefined;
-      if (exhausted) exhausted.readNext = true;
+      if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
     });
     this.accountFlights.set(accountId, flight);
     return flight;
@@ -1784,11 +1788,14 @@ export class QuotaCollector {
           );
         }
         if (resumeAtMs === null) this.exhaustedPolls.delete(account.id);
-        else
+        else {
+          const pending = this.exhaustedPolls.get(account.id)?.readAfterSeq;
           this.exhaustedPolls.set(account.id, {
             resumeAtMs,
             checkAtMs: this.now() + EXHAUSTED_POLL_INTERVAL_MS,
+            readAfterSeq: read && pending !== undefined && read.seq <= pending ? pending : undefined,
           });
+        }
       } catch {
         this.addIssue(source, account.provider, 'quota-unavailable');
         throw new Error('Quota sample persistence failed');
@@ -2021,7 +2028,7 @@ export class QuotaCollector {
             // own Retry-After and read spacing, even if a targeted read has to wait.
             const exhausted = this.exhaustedPolls.get(account.id);
             if (exhausted && poll && !account.disabled) {
-              exhausted.readNext = true;
+              exhausted.readAfterSeq = this.claudeReadCount;
               reread.add(account.id);
             }
           }
@@ -2121,7 +2128,7 @@ export class QuotaCollector {
         const exhausted = this.exhaustedPolls.get(entry.account.id);
         if (
           exhausted &&
-          !exhausted.readNext &&
+          exhausted.readAfterSeq === undefined &&
           nowMs < exhausted.resumeAtMs &&
           nowMs < exhausted.checkAtMs
         ) {
