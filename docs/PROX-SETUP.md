@@ -114,6 +114,25 @@ If no fresh snapshot arrives for 30 minutes, `prox-history` marks the Gemini acc
 disabled again so its stored history stays visible while the combined "All" forecast
 continues uninterrupted for Claude and Codex.
 
+### Gemini plan
+
+Check the subscription name on the signed-in `agy` welcome screen. Its JSON usage response omits
+the tier. Both the regular capture and the recovery probe read `~/.config/prox/agy-plan.env`
+at each start. Set one line in that file to match the subscription.
+
+| Google AI plan | File contents | Points |
+| --- | --- | ---: |
+| Pro | `AGY_PLAN=g1-pro-tier` | 100 |
+| Ultra Lite | `AGY_PLAN=g1-ultra-lite-tier` | 500 |
+| Ultra | `AGY_PLAN=g1-ultra-tier` | 2,000 |
+
+Update the file when the subscription changes. Run `systemctl --user start prox-agy-usage.service`
+for a fresh reading or wait for the next ten-minute capture. The new weight applies from the
+first snapshot with that plan. Without a setting, the collector keeps the last stored plan.
+An account with no known plan counts as one unit and displays as unknown.
+
+### Provider sources
+
 The checked-in source manifest, `deploy/provider-sources.json`, owns instance
 membership, ports, paths, aliases, and explicit authentication-sharing scopes.
 Run `bun run sources:generate` after editing it. `bun run sources:check` and the

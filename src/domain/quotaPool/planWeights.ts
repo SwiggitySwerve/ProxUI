@@ -14,6 +14,7 @@ export const BUILT_IN_PLANS: Record<
   antigravity: {
     brand: 'Google AI',
     tiers: {
+      'g1-pro-tier': { multiplier: 1, label: 'Pro' },
       'g1-ultra-tier': { multiplier: 20, label: 'Ultra' },
       'g1-ultra-lite-tier': { multiplier: 5, label: 'Ultra Lite' },
     },

@@ -1,7 +1,7 @@
 import type { AccountBilling } from '../accountBilling';
 import type { NormalizedQuotaBucketScope, PoolProfile } from '../providerCatalog';
 /** Public contract for the server-owned quota history and forecast domain. */
-/** `antigravity` is the Gemini (Google AI) pool, read from an Antigravity hub. */
+/** `antigravity` is the Gemini (Google AI) pool fed by the local agy snapshot. */
 export type BuiltInPoolProviderId = 'claude' | 'codex' | 'antigravity';
 export type PoolProviderId = string;
 export type PoolProfileUpdate = Omit<PoolProfile, 'updatedAtMs'>;

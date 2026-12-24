@@ -90,20 +90,22 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   No allowance identity or duplicate relationship is inferred from inventory.
 
 - Each enabled account contributes 100 quota points per base-plan unit of its
-  subscription (`plans.ts`): one unit is the provider's $20 plan (Claude Pro,
-  ChatGPT Plus), and plans count as the providers' published multiples (Claude
+  subscription. The server and the guide share `src/domain/quotaPool/planWeights.ts`.
+  One unit is the provider's $20 plan before weighting. Plans count as multiples (Claude
   Max 5x, Ultra 20x, ChatGPT Pro 10x, Pro 500 25x). `src/domain/quotaPool/claudePlans.ts`
   maps Claude's historical and current tier IDs to the same names and weights.
   ChatGPT plans count double from the
   GPT-6.3 Astra launch (user direction, 12 Dec 2026): Plus 2, Pro 20, Pro 500 50.
-  Google AI Ultra (`g1-ultra-tier`)
+  Google AI Pro (`g1-pro-tier`) counts one unit. Google AI Ultra (`g1-ultra-tier`)
   counts 20 units, like Claude Ultra, and the lower Google AI Ultra Lite (`g1-ultra-lite-tier`)
   5, like Claude Max (user direction, 21 Nov 2026). A window's remaining percent times
   that weight gives pool points; resets restore each account to its own capacity.
   An unknown plan counts as one unit and is shown as unknown. Points are not tokens.
-- Plans come from provider responses only: Codex's usage `plan_type` and Claude's
-  OAuth profile tier. Antigravity's stored plan (from `loadCodeAssist` before 23 Nov
-  2026) is kept and never read again. Claude's separate profile read normally runs every
+- Gemini's official CLI omits the plan from usage. The host supplies `AGY_PLAN` to
+  both snapshot capture and recovery via `~/.config/prox/agy-plan.env`. An unset
+  plan leaves the last stored tier intact. A new account without a tier stays unknown.
+- Codex uses the provider's usage `plan_type`. Claude uses the OAuth profile tier.
+  Claude's separate profile read normally runs every
   30 minutes. A targeted refresh or a possible plan change brings that check forward,
   with a 5-minute minimum between attempts. `planChangeSuspected` detects an early
   restart of a window in use, a rise of at least 20 points within one cycle, or a

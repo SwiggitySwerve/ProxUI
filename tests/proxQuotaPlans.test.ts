@@ -54,7 +54,7 @@ const dashboard = (accounts: StoredAccount[], rows: QuotaSample[]) =>
 describe('plan weights', () => {
   test('the quota guide groups plans by capacity and lists aliases only once', () => {
     expect(planWeightRows()).toEqual([
-      { points: 100, names: ['Claude Pro'] },
+      { points: 100, names: ['Claude Pro', 'Google AI Pro'] },
       { points: 200, names: ['ChatGPT Plus'] },
       { points: 500, names: ['Claude Max', 'Google AI Ultra Lite'] },
       { points: 2000, names: ['Claude Ultra', 'Google AI Ultra', 'ChatGPT Pro'] },
