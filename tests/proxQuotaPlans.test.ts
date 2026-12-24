@@ -3,6 +3,7 @@ import { Database } from 'bun:sqlite';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { planWeightRows } from '../src/domain/quotaPool/planWeights';
 import { buildDashboard, projectPool } from '../server/quota/domain';
 import {
   planAt,
@@ -51,6 +52,16 @@ const dashboard = (accounts: StoredAccount[], rows: QuotaSample[]) =>
   );
 
 describe('plan weights', () => {
+  test('the quota guide groups plans by capacity and lists aliases only once', () => {
+    expect(planWeightRows()).toEqual([
+      { points: 100, names: ['Claude Pro', 'Google AI Pro'] },
+      { points: 200, names: ['ChatGPT Plus'] },
+      { points: 500, names: ['Claude Max', 'Google AI Ultra Lite'] },
+      { points: 2000, names: ['Claude Ultra', 'Google AI Ultra', 'ChatGPT Pro'] },
+      { points: 5000, names: ['ChatGPT Pro 500'] },
+    ]);
+  });
+
   test('use each provider base plan as one unit', () => {
     expect(planWeight('claude', 'default_claude_max_20x')).toEqual({
       multiplier: 20,

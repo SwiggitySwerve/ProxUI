@@ -501,7 +501,7 @@ describe('Gemini (Antigravity) in the quota pool', () => {
     ).toThrow();
   });
 
-  test('Google AI Ultra counts 2000 points, Ultra Lite 500; other tiers stay unknown', () => {
+  test('Google AI Ultra counts 2000 points, Ultra Lite 500, Pro 100; other tiers stay unknown', () => {
     expect(planWeight('antigravity', 'g1-ultra-tier')).toEqual({
       multiplier: 20,
       label: 'Ultra',
@@ -515,7 +515,12 @@ describe('Gemini (Antigravity) in the quota pool', () => {
     });
     expect(planWeight('antigravity', 'g1-pro-tier')).toEqual({
       multiplier: 1,
-      label: 'g1-pro-tier',
+      label: 'Pro',
+      known: true,
+    });
+    expect(planWeight('antigravity', 'free-tier')).toEqual({
+      multiplier: 1,
+      label: 'free-tier',
       known: false,
     });
   });

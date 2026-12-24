@@ -4,5 +4,6 @@ After=network-online.target
 
 [Service]
 Type=oneshot
+EnvironmentFile=-%h/.config/prox/agy-plan.env
 TimeoutStartSec=150
 ExecStart=%h/.local/share/prox/prox-agy-usage.sh

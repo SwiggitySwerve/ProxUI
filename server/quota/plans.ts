@@ -1,40 +1,14 @@
 import type { PoolProfile } from '../../src/domain/providerCatalog';
-import { CLAUDE_PLANS } from '../../src/domain/quotaPool/claudePlans';
+import { BUILT_IN_PLANS } from '../../src/domain/quotaPool/planWeights';
 import { isBuiltInPoolProvider } from '../../src/domain/quotaPool/providers';
-import type { BuiltInPoolProviderId, PoolProviderId } from '../../src/domain/quotaPool/types';
+import type { PoolProviderId } from '../../src/domain/quotaPool/types';
 import { isRecord } from '../../src/utils/helpers';
 import { normalizePlanType, parseCodexUsagePayload } from '../../src/utils/quota/parsers';
 import type { QuotaSample } from './types';
 import { fiveHourWindowPresent, sameResetCycle } from './values';
 
-/**
- * Subscription weight in base-plan units: one unit is the provider's $20 plan (Claude Pro,
- * ChatGPT Plus), and 100 quota points equal one unit. Multipliers are the providers' published
- * "N times Pro/Plus" allowances (Oct 2026): Claude Max 5x/20x; ChatGPT Pro 200 is 10x Plus and
- * Pro 500 ("promax") 25x. ChatGPT plans count double from the GPT-6.3 Astra launch (user
- * direction, 12 Dec 2026): Plus 2, Pro 20, Pro 500 50. ChatGPT reports both Pro 100 and Pro 200
- * as "pro"; it is counted as the $200 plan. Google AI Ultra (`g1-ultra-tier`) counts 20 units, like Claude Ultra; Google AI
- * Ultra Lite (`g1-ultra-lite-tier`), the lower tier, counts 5, like Claude Max (user direction,
- * 21 Nov 2026). Antigravity names both "Google AI Ultra", so only the tier id tells them apart.
- * Unknown plans count as one unit and are marked unknown.
- */
-const PLANS: Record<
-  BuiltInPoolProviderId,
-  Record<string, { multiplier: number; label: string }>
-> = {
-  claude: CLAUDE_PLANS,
-  codex: {
-    plus: { multiplier: 2, label: 'Plus' },
-    pro: { multiplier: 20, label: 'Pro' },
-    promax: { multiplier: 50, label: 'Pro 500' },
-  },
-  antigravity: {
-    'g1-ultra-tier': { multiplier: 20, label: 'Ultra' },
-    'g1-ultra-lite-tier': { multiplier: 5, label: 'Ultra Lite' },
-  },
-};
+export { POINTS_PER_UNIT } from '../../src/domain/quotaPool/planWeights';
 
-export const POINTS_PER_UNIT = 100;
 const owns = (record: object, key: string) => Object.prototype.hasOwnProperty.call(record, key);
 
 export function planWeight(
@@ -44,7 +18,8 @@ export function planWeight(
   displayName?: string
 ): { multiplier: number; label: string | null; known: boolean } {
   if (isBuiltInPoolProvider(provider)) {
-    const entry = plan && owns(PLANS[provider], plan) ? PLANS[provider][plan] : undefined;
+    const { tiers } = BUILT_IN_PLANS[provider];
+    const entry = plan && owns(tiers, plan) ? tiers[plan] : undefined;
     return entry
       ? { multiplier: entry.multiplier, label: entry.label, known: true }
       : { multiplier: 1, label: plan || null, known: false };

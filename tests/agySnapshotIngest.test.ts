@@ -275,6 +275,37 @@ describe('agy CLI /usage snapshot normalization and validation', () => {
 });
 
 describe('QuotaCollector local agy file-drop ingest', () => {
+  test('a Pro snapshot reweights both windows from that reading and keeps the prior Ultra history', async () => {
+    const f = collectorFixture();
+    writeFileSync(f.snapshotPath, makeEnvelope(NOW, { plan: 'g1-ultra-tier' }));
+    await f.collector.ingestAgySnapshot();
+    f.advance(10 * 60_000);
+    const changedAt = f.now();
+    const balances = { geminiWeekly: 0.7, gemini5h: 0.96 };
+    writeFileSync(f.snapshotPath, makeEnvelope(changedAt, { ...balances, plan: 'g1-pro-tier' }));
+    await f.collector.ingestAgySnapshot();
+
+    // Missing plan metadata on a later capture must never switch the account back to Ultra.
+    f.advance(10 * 60_000);
+    writeFileSync(f.snapshotPath, makeEnvelope(f.now(), { ...balances, plan: null }));
+    await f.collector.ingestAgySnapshot();
+    expect(f.store.listAccounts().map((a) => a.planHistory)).toEqual([
+      [
+        { fromMs: 0, plan: 'g1-ultra-tier' },
+        { fromMs: changedAt, plan: 'g1-pro-tier' },
+      ],
+    ]);
+    for (const [window, points] of [
+      ['weekly', 70],
+      ['five-hour', 96],
+    ] as const) {
+      const pool = f.dashboard(window).pools.find((p) => p.provider === 'antigravity')!;
+      expect(pool.capacityPoints).toBe(100);
+      expect(pool.remainingPoints).toBeCloseTo(points, 5);
+      expect(pool.accounts[0].plan).toEqual({ label: 'Pro', capacityPoints: 100, known: true });
+    }
+  });
+
   test('reuses existing disabled gemini-primary account, forecasts after 10m, and auto-disables after 30m silence', async () => {
     const f = collectorFixture();
     // Seed the existing disabled Gemini account as it sits in production SQLite today.
@@ -371,6 +402,7 @@ describe('deploy/prox-agy-usage.sh safety gates', () => {
         ...process.env,
         AGY_BIN: fakeBin,
         AGY_EXPECTED_VERSION: '1.5.17',
+        AGY_PLAN: '',
         AGY_DATA_DIR: dataDir,
         AGY_SNAPSHOT_PATH: snapshotPath,
         AGY_STOP_FLAG: stopFlag,
@@ -411,7 +443,30 @@ JSON
     const parsed = parseAgySnapshotEnvelope(readFileSync(snapshotPath, 'utf8'), Date.now());
     expect(parsed).not.toBeNull();
     expect(parsed?.instanceId).toBe('gemini-primary');
-    expect(parsed?.plan).toBe('g1-ultra-tier');
+    expect(parsed?.plan).toBeNull();
+  });
+
+  test('both scheduled and recovery captures take the configured Google plan', () => {
+    for (const job of ['usage', 'recover']) {
+      const unit = readFileSync(
+        resolve(import.meta.dir, `../deploy/prox-agy-${job}.service`),
+        'utf8'
+      );
+      expect(unit).toContain('EnvironmentFile=-%h/.config/prox/agy-plan.env');
+    }
+    const { result, snapshotPath } = runHelper(
+      `#!/usr/bin/env bash
+if [[ "$1" == "--version" ]]; then echo "1.5.17"; exit 0; fi
+cat <<'JSON'
+${JSON.stringify(IN_USE_FIXTURE)}
+JSON
+`,
+      { AGY_PLAN: 'g1-pro-tier' }
+    );
+    expect(result.status).toBe(0);
+    expect(parseAgySnapshotEnvelope(readFileSync(snapshotPath, 'utf8'), Date.now())?.plan).toBe(
+      'g1-pro-tier'
+    );
   });
 
   test('trips stop flag without calling /usage when agy version is unreadable, and pauses subsequent runs', () => {

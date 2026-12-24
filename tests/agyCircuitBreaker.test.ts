@@ -194,10 +194,11 @@ JSON
 
     // 5. After an hour with agy healthy again, recovery probe succeeds, clears flag, and restarts timer.
     writeFileSync(modeFile, 'ok');
-    const recovered = h.runRecover(BASE_NOW + HOUR_MS);
+    const recovered = h.runRecover(BASE_NOW + HOUR_MS, { AGY_PLAN: 'g1-pro-tier' });
     expect(recovered.status).toBe(0);
     expect(existsSync(h.stopFlag)).toBe(false);
     expect(existsSync(h.snapshotPath)).toBe(true);
+    expect(JSON.parse(readFileSync(h.snapshotPath, 'utf8')).plan).toBe('g1-pro-tier');
     expect(readFileSync(h.systemctlLog, 'utf8')).toContain('--user restart prox-agy-usage.timer');
     expect(h.readEvents().map((e) => e.event)).toEqual([
       'circuit_breaker_tripped',

@@ -14,6 +14,7 @@ import {
   IconTimeline,
 } from '@/components/ui/icons';
 import type { PoolQuery } from '@/services/api/quotaPool';
+import { planWeightRows } from '@/domain/quotaPool/planWeights';
 import { poolProviderViewId } from '@/domain/quotaPool/providers';
 import type { PoolProfileUpdate } from '@/domain/quotaPool/types';
 import { Skeleton } from '@/components/ui/Skeleton';
@@ -51,14 +52,7 @@ const LAYOUT_ICONS = {
   columns: IconColumns3,
 } as const;
 
-/** Points per plan (server/quota/plans.ts), listed in About so each weight reads on its own line. */
-const PLAN_WEIGHTS = [
-  ['Claude Pro', 100],
-  ['ChatGPT Plus', 200],
-  ['Claude Max · Google AI Ultra Lite', 500],
-  ['Claude Ultra · Google AI Ultra · ChatGPT Pro', 2000],
-  ['ChatGPT Pro 500', 5000],
-] as const;
+const PLAN_WEIGHTS = planWeightRows();
 
 export function QuotaPoolPage() {
   const [optionsOpen, setOptionsOpen] = useState(false);
@@ -670,9 +664,9 @@ export function QuotaPoolPage() {
                 <li>
                   {t('quota_pool.normalized_intro')}
                   <dl className={styles.planWeights}>
-                    {PLAN_WEIGHTS.map(([plan, points]) => (
-                      <div key={plan}>
-                        <dt>{plan}</dt>
+                    {PLAN_WEIGHTS.map(({ names, points }) => (
+                      <div key={points}>
+                        <dt>{names.join(' · ')}</dt>
                         <dd>
                           {formatPoolNumber(points, i18n.language)} {t('quota_pool.points')}
                         </dd>
