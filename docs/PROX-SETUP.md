@@ -187,8 +187,15 @@ It never reads OAuth files or stores access tokens. Internal account metadata
 and quota samples live only in the private SQLite directory. Email/name fields
 are omitted from responses unless the authenticated caller explicitly reveals them.
 
+An exhausted Claude account normally waits 30 minutes or until its next reset. If the hub reports
+that its quota block lifted, the collector queues an early read while honoring the 90-second usage
+spacing and any provider `Retry-After`. Claude profile checks normally run every 30 minutes.
+An account refresh or a possible plan change, including the five-hour window appearing or
+disappearing alongside a weekly balance, can prompt a check after five minutes. Only the provider
+profile confirms the tier. The account cards and quota pools pick it up on their next polls.
+
 Each enabled account contributes 100 points per base plan (Claude Pro or ChatGPT
-Plus) times its plan's published multiple: Claude Max 20x = 2,000. ChatGPT plans
+Plus) times its plan's published multiple. Claude Ultra (formerly Max 20x) contributes 2,000. ChatGPT plans
 count double since 12 Dec 2026: Plus = 200, Pro 200 = 2,000, Pro 500 = 5,000.
 Unknown plans count as 100 and are labelled.
 Points are not tokens. Weekly and five-hour windows are separate.

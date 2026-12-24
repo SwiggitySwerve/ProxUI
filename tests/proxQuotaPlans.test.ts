@@ -311,6 +311,23 @@ describe('plan change signal', () => {
     resetAtMs,
   });
   const later = now + 3 * HOUR_MS;
+  test('a five-hour window appears or disappears even when weekly usage rises', () => {
+    const weekly = (remainingPercent: number | null) => ({
+      window: 'weekly' as const,
+      remainingPercent,
+      resetAtMs: later,
+    });
+    const missing = { window: 'five-hour' as const, remainingPercent: null, resetAtMs: null };
+    const both = [window(0, later), weekly(86)];
+    const onlyWeekly = [missing, weekly(42)];
+    expect(planChangeSuspected(both, onlyWeekly, now)).toBe(true);
+    expect(planChangeSuspected(onlyWeekly, [weekly(42), window(0, later)], now)).toBe(true);
+    expect(planChangeSuspected(onlyWeekly, onlyWeekly, now)).toBe(false);
+    expect(planChangeSuspected(both, [missing, weekly(null)], now)).toBe(false);
+    expect(planChangeSuspected([missing, weekly(null)], both, now)).toBe(false);
+    expect(planChangeSuspected(both, [weekly(42)], now)).toBe(false);
+    expect(planChangeSuspected(undefined, onlyWeekly, now)).toBe(false);
+  });
   test('a window in use that restarts before its reset suggests a plan change', () => {
     expect(planChangeSuspected([window(0.2, later)], [window(100, now + 5 * HOUR_MS)], now)).toBe(
       true

@@ -45,6 +45,8 @@ const credentials: Record<Instance, Credential[]> = {
 const failing: Record<Instance, number | null> = { codex: null, claude: null };
 /** Claude reset grants by auth index: how many resets each account holds. Off until a test grants. */
 const grants = new Map<string, number>();
+/** A capped Pro login before an upgrade, then a weekly-only Ultra login. */
+const claudeTiers = new Map<string, 'pro' | 'ultra'>();
 const claims: string[] = [];
 const ORGANIZATION = '11111111-2222-3333-4444-555555555555';
 const reads: Record<Instance, number> = { codex: 0, claude: 0 };
@@ -60,6 +62,9 @@ const entry = (instance: Instance, credential: Credential) => ({
   auth_index: credential.authIndex,
   email: credential.email,
   disabled: credential.disabled,
+  ...(instance === 'claude' && claudeTiers.has(credential.authIndex)
+    ? { quota_blocked: claudeTiers.get(credential.authIndex) === 'pro' }
+    : {}),
   status: credential.disabled ? 'disabled' : 'active',
   source: 'file',
   size: 512,
@@ -69,8 +74,15 @@ const entry = (instance: Instance, credential: Credential) => ({
 const claudeUsage = (authIndex: string) => {
   const held = grants.get(authIndex);
   const spent = claims.includes(authIndex);
+  const tier = claudeTiers.get(authIndex);
   return JSON.stringify({
-    five_hour: { utilization: spent ? 0 : 25, resets_at: new Date(RESET).toISOString() },
+    five_hour:
+      tier === 'ultra'
+        ? null
+        : {
+            utilization: tier === 'pro' ? 100 : spent ? 0 : 25,
+            resets_at: new Date(RESET).toISOString(),
+          },
     seven_day: { utilization: spent ? 5 : 60, resets_at: new Date(RESET).toISOString() },
     ...(held === undefined
       ? {}
@@ -96,21 +108,21 @@ const usageBody = (instance: Instance, authIndex = '') =>
   instance === 'claude'
     ? claudeUsage(authIndex)
     : instance === 'codex'
-    ? {
-        rate_limit: {
-          primary_window: {
-            used_percent: 10,
-            limit_window_seconds: 604800,
-            reset_at: RESET / 1000,
+      ? {
+          rate_limit: {
+            primary_window: {
+              used_percent: 10,
+              limit_window_seconds: 604800,
+              reset_at: RESET / 1000,
+            },
+            secondary_window: {
+              used_percent: 20,
+              limit_window_seconds: 18000,
+              reset_at: RESET / 1000,
+            },
           },
-          secondary_window: {
-            used_percent: 20,
-            limit_window_seconds: 18000,
-            reset_at: RESET / 1000,
-          },
-        },
-      }
-    : {};
+        }
+      : {};
 
 /** One fake CLI-Proxy: only the credential routes and the usage proxy the collector needs. */
 function fakeCliProxy(instance: Instance) {
@@ -162,8 +174,15 @@ function fakeCliProxy(instance: Instance) {
           claims.push(authIndex);
           return Response.json({ status_code: 200, body: { result: 'reset' } });
         }
-        if (instance === 'claude' && grants.has(authIndex) && String(body.url).includes('profile')) {
-          return Response.json({ status_code: 200, body: { organization: { uuid: ORGANIZATION } } });
+        if (instance === 'claude' && String(body.url).includes('profile')) {
+          const tier = claudeTiers.get(authIndex);
+          const organization = {
+            ...(grants.has(authIndex) ? { uuid: ORGANIZATION } : {}),
+            ...(tier
+              ? { rate_limit_tier: tier === 'ultra' ? 'default_claude_max_20x' : 'claude_pro' }
+              : {}),
+          };
+          return Response.json({ status_code: 200, body: { organization } });
         }
         // Plan and profile lookups answer with an empty body; the usage URL answers the windows.
         const isUsage =
@@ -267,6 +286,10 @@ const control = Bun.serve({
       }
       if (url.pathname.endsWith('/grant')) {
         grants.set(String(body.authIndex), Number(body.left));
+        return json({ ok: true });
+      }
+      if (url.pathname === '/cli/claude/tier' && (body.tier === 'pro' || body.tier === 'ultra')) {
+        claudeTiers.set(String(body.authIndex), body.tier);
         return json({ ok: true });
       }
       if (url.pathname.endsWith('/fail')) {

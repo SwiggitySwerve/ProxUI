@@ -1,4 +1,5 @@
 import { billingFromClaudeProfile, type AccountBilling } from '@/domain/accountBilling';
+import { claudeMaxTierKey } from '@/domain/quotaPool/claudePlans';
 import { buildClaudeQuotaWindows } from '@/domain/quotaWindows/claude';
 export { buildClaudeQuotaWindows } from '@/domain/quotaWindows/claude';
 /**
@@ -74,8 +75,7 @@ const parseClaudeProfilePayload = (payload: unknown): ClaudeProfileResponse | nu
 };
 
 /**
- * The organization's rate-limit tier is the only field that separates Max 5x
- * from Max 20x (`default_claude_max_5x` / `default_claude_max_20x`); the account
+ * The organization's rate-limit tier distinguishes Max from Ultra. The account
  * flags only say "Max". Pro reports `default_claude_ai`, which Team/Free share,
  * so it is not used to identify Pro.
  */
@@ -85,10 +85,7 @@ const resolveClaudeMaxTier = (profile: ClaudeProfileResponse): string | null => 
   const tier = normalizeStringValue(
     organization?.rate_limit_tier ?? organization?.rateLimitTier
   )?.toLowerCase();
-  if (!tier) return null;
-  if (tier.endsWith('claude_max_20x')) return 'plan_max20';
-  if (tier.endsWith('claude_max_5x')) return 'plan_max5';
-  return null;
+  return tier ? claudeMaxTierKey(tier) : null;
 };
 
 export const resolveClaudePlanType = (profile: ClaudeProfileResponse | null): string | null => {

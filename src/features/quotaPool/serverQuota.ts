@@ -9,6 +9,7 @@
 import type { TFunction } from 'i18next';
 import type { AccountResets } from '@/domain/quotaPool/types';
 import type { ServerAccount, ServerAccountWindow } from '@/domain/quotaPool/accounts';
+import { claudePlanKey } from '@/domain/quotaPool/claudePlans';
 import { resolveQuotaProviderType } from '@/features/quota/logic';
 import type {
   AnthropicResetGrant,
@@ -36,16 +37,6 @@ import { formatReadTime } from '@/features/quota/quotaFreshness';
 import { heldResets, poolSourceAccountId } from './resetAccounts';
 
 const iso = (ms: number) => new Date(ms).toISOString();
-
-const CLAUDE_PLAN_KEYS: Readonly<Record<string, string>> = {
-  claude_pro: 'plan_pro',
-  default_claude_pro: 'plan_pro',
-  default_claude_max: 'plan_max',
-  default_claude_max_5x: 'plan_max5',
-  default_claude_max_20x: 'plan_max20',
-  default_claude_ultra: 'plan_max20',
-  claude_team: 'plan_team',
-};
 
 const usedPercent = (window: ServerAccountWindow) =>
   window.remainingPercent === null ? null : 100 - window.remainingPercent;
@@ -84,7 +75,7 @@ export function serverClaudeState(account: ServerAccount, t: TFunction): ClaudeQ
     ...(account.noFiveHourLimit ? { noFiveHourLimit: true } : {}),
     extraUsage: account.extraUsage ?? null,
     dollarWindows: account.dollarWindows ?? [],
-    planType: account.plan.type ? (CLAUDE_PLAN_KEYS[account.plan.type] ?? null) : null,
+    planType: claudePlanKey(account.plan.type),
     billing: account.billing,
     observedAt: account.observedAtMs === null ? null : iso(account.observedAtMs),
     stale: isStale(account),

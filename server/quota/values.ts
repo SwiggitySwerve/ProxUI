@@ -9,6 +9,17 @@ export function sumKnown(values: (number | null)[]): number | null {
     : values.reduce<number>((sum, value) => sum + (value ?? 0), 0);
 }
 
+type Balance = { remainingPercent: number | null };
+
+/** For a single reading, distinguish an explicit missing five-hour window from incomplete data. */
+export function fiveHourWindowPresent(
+  weekly: Balance | undefined,
+  fiveHour: Balance | undefined
+): boolean | undefined {
+  if (!weekly || weekly.remainingPercent === null || !fiveHour) return undefined;
+  return fiveHour.remainingPercent !== null;
+}
+
 /**
  * Accounts whose newest successful reading has a weekly balance and an explicit missing five-hour
  * one. The collector writes both lanes from the same response, so equal timestamps mean the
@@ -16,7 +27,12 @@ export function sumKnown(values: (number | null)[]): number | null {
  * writes no sample, and a reading with no weekly balance proves nothing.
  */
 export function weeklyOnlyAccountIds(
-  samples: readonly { accountId: string; window: string; observedAtMs: number; remainingPercent: number | null }[],
+  samples: readonly {
+    accountId: string;
+    window: string;
+    observedAtMs: number;
+    remainingPercent: number | null;
+  }[],
   nowMs = Infinity
 ): Set<string> {
   const newest = new Map<string, { observedAtMs: number; remainingPercent: number | null }>();
@@ -29,9 +45,12 @@ export function weeklyOnlyAccountIds(
   const ids = new Set<string>();
   for (const [key, weekly] of newest) {
     const [accountId, window] = key.split('\0');
-    if (window !== 'weekly' || weekly.remainingPercent === null) continue;
+    if (window !== 'weekly') continue;
     const fiveHour = newest.get(`${accountId}\0five-hour`);
-    if (fiveHour && fiveHour.remainingPercent === null && fiveHour.observedAtMs === weekly.observedAtMs)
+    if (
+      fiveHour?.observedAtMs === weekly.observedAtMs &&
+      fiveHourWindowPresent(weekly, fiveHour) === false
+    )
       ids.add(accountId);
   }
   return ids;

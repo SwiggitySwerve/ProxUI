@@ -102,6 +102,8 @@ export class CredentialFlow {
   /** Gives a fake Claude account that many reset grants (its usage then lists them). */
   grantClaudeResets = (authIndex: string, left: number) =>
     this.control('/cli/claude/grant', { authIndex, left });
+  setClaudeTier = (authIndex: string, tier: 'pro' | 'ultra') =>
+    this.control('/cli/claude/tier', { authIndex, tier });
   failCredentials = (instance: 'codex' | 'claude', status: number | null) =>
     this.control(`/cli/${instance}/fail`, { status });
   advanceServerClock = (ms: number) => this.control('/advance', { ms });

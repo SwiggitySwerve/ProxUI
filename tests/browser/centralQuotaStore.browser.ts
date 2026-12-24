@@ -35,6 +35,44 @@ const filesCard = (page: Page): Locator =>
     .getByText('carol', { exact: true })
     .locator('xpath=ancestor::*[.//section[@data-quota-state]][1]');
 
+test('a capped Pro account upgraded to Ultra updates both cards and the pool', async ({
+  flow,
+  context,
+}) => {
+  await flow.setClaudeTier('claude-carol', 'pro');
+  await flow.collect();
+  const page = await flow.open(context, '/auth-files');
+  const card = filesCard(page);
+  await expect(card.getByText('Pro', { exact: true })).toBeVisible();
+  await expect(card.getByText('0%', { exact: true })).toBeVisible();
+
+  // The weekly balance stays at 40%. The hub lifts its block and the five-hour limit disappears.
+  await flow.setClaudeTier('claude-carol', 'ultra');
+  await flow.advanceServerClock(5 * 60_000);
+  await flow.collect();
+  const reads = (await flow.state()).usageCalls;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(card.getByText('Ultra', { exact: true })).toBeVisible();
+  await expect(card).toContainText('No 5-hour limit');
+  await expect(card).toContainText('40%');
+  await shoot(page, 'ultra-auth-files', card);
+
+  await goto(page, '/quota/accounts');
+  const account = page
+    .getByText('carol.json', { exact: true })
+    .first()
+    .locator('xpath=ancestor::*[contains(., "No 5-hour limit")][1]');
+  await expect(account.getByText('Ultra', { exact: true })).toBeVisible();
+  await expect(account).toContainText('40%');
+  await shoot(page, 'ultra-quota-accounts', account);
+
+  await goto(page, '/quota');
+  const upgraded = claudePool(page).locator('summary', { hasText: 'Ultra' });
+  await expect(upgraded).toBeVisible();
+  await shoot(page, 'ultra-quota-management', upgraded);
+  expect((await flow.state()).usageCalls).toBe(reads);
+});
+
 test('a Fable reset claimed on Auth Files shows on Quota and Quota Management without a re-read', async ({
   flow,
   context,

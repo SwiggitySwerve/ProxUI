@@ -1141,6 +1141,185 @@ describe('fully used accounts and reset claims', () => {
   const fullyUsed = { status_code: 200, body: JSON.stringify(usage('claude', 100)) };
   const usageReads = (f: ReturnType<typeof fixture>) =>
     f.calls.filter((call) => call.body?.url === usageUrl).length;
+  const blockedInventory = (blocked: unknown) => ({
+    files: [{ ...credential('claude'), quota_blocked: blocked }],
+  });
+  const profile = (tier: string) => ({
+    status_code: 200,
+    body: { organization: { rate_limit_tier: tier } },
+  });
+  const capped = {
+    status_code: 200,
+    body: {
+      ...usage('claude', 14),
+      five_hour: { utilization: 100, resets_at: new Date(NOW + HOUR_MS).toISOString() },
+    },
+  };
+  const weeklyOnly = { status_code: 200, body: { ...usage('claude', 58), five_hour: null } };
+
+  test('hub recovery rechecks an exhausted account and confirms a weekly-only tier', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    f.responses.set(CLAUDE_PROFILE_URL, profile('claude_pro'));
+    await f.collector.refresh();
+    const account = () => f.store.listAccounts()[0];
+    expect(account().plan).toBe('claude_pro');
+    expect(f.collector.exhausted.has(account().id)).toBe(true);
+    f.inventories.set('source-a', blockedInventory(false));
+    f.responses.set(usageUrl, weeklyOnly);
+    f.responses.set(CLAUDE_PROFILE_URL, profile('default_claude_max_20x'));
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(f.collector.exhausted.has(account().id)).toBe(false);
+    expect(account().plan).toBe('default_claude_max_20x');
+    expect(account().planHistory?.at(-1)?.fromMs).toBe(NOW + REFRESH_INTERVAL_MS);
+    const handler = createHandler({
+      store: f.store,
+      collector: f.collector,
+      keyFile: f.sources[0].managementKeyFile,
+      now: () => NOW + REFRESH_INTERVAL_MS,
+    });
+    const get = async (path: string) => {
+      const response = await handler(
+        new Request(`http://history.invalid/v1/${path}`, {
+          headers: { authorization: 'Bearer synthetic-key-source-a' },
+        })
+      );
+      expect(response.status).toBe(200);
+      return response.json();
+    };
+    const upgraded = { id: account().id, noFiveHourLimit: true, plan: { label: 'Ultra' } };
+    expect((await get('accounts')).accounts[0]).toMatchObject(upgraded);
+    const weekly = (await get('pools?window=weekly')).pools[0];
+    expect(weekly.accounts[0]).toMatchObject({ ...upgraded, remainingPercent: 42 });
+    expect(weekly.capacityPoints).toBe(2000);
+    expect((await get('pools?window=five-hour')).pools[0].accounts[0]).toMatchObject({
+      ...upgraded,
+      status: 'no-limit',
+    });
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(f.calls.filter((c) => c.body?.url === CLAUDE_PROFILE_URL)).toHaveLength(2);
+  });
+
+  test('a lifted block never assigns a tier if the profile read fails', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    f.responses.set(CLAUDE_PROFILE_URL, profile('claude_pro'));
+    await f.collector.refresh();
+    f.advance(REFRESH_INTERVAL_MS);
+    f.inventories.set('source-a', blockedInventory(false));
+    f.responses.set(usageUrl, weeklyOnly);
+    f.responses.set(CLAUDE_PROFILE_URL, { status_code: 503, body: '' });
+    const { reread } = await f.collector.syncInventory();
+    await f.collector.pollAdded(reread);
+    expect(usageReads(f)).toBe(2);
+    const [account] = f.store.listAccounts();
+    expect(f.collector.exhausted.has(account.id)).toBe(false);
+    expect(account.plan).toBe('claude_pro');
+  });
+
+  test('sign-in required hides a quota block without announcing a recovery', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    await f.collector.refresh();
+    const [account] = f.store.listAccounts();
+    f.advance(REFRESH_INTERVAL_MS);
+    f.inventories.set('source-a', {
+      files: [{ ...credential('claude'), quota_blocked: false, requires_sign_in: true }],
+    });
+    expect((await f.collector.syncInventory()).reread).toEqual([]);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(1);
+    f.inventories.set('source-a', blockedInventory(false));
+    expect((await f.collector.syncInventory()).reread).toEqual([account.id]);
+  });
+
+  test('a usage read started before recovery cannot consume the queued recheck', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    await f.collector.refresh();
+    const [account] = f.store.listAccounts();
+    f.advance(REFRESH_INTERVAL_MS);
+    const gate = Promise.withResolvers<void>();
+    f.delay(async (call) => {
+      if (call.body?.url === usageUrl) await gate.promise;
+    });
+    const older = f.collector.refreshAccount(account.id);
+    await until(() => usageReads(f) === 2);
+    f.inventories.set('source-a', blockedInventory(false));
+    const { reread } = await f.collector.syncInventory();
+    const queued = f.collector.pollAdded(reread);
+    gate.resolve();
+    await Promise.all([older, queued]);
+    expect(usageReads(f)).toBe(2);
+    f.responses.set(usageUrl, weeklyOnly);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(3);
+    expect(f.collector.exhausted.has(account.id)).toBe(false);
+  });
+
+  test('hub recovery queues one reread without bypassing usage spacing or Retry-After', async () => {
+    const f = fixture(['source-a']);
+    f.inventories.set('source-a', blockedInventory(true));
+    f.responses.set(usageUrl, capped);
+    await f.collector.refresh();
+    const { id } = f.store.listAccounts()[0];
+    const sync = async (blocked: unknown) => {
+      f.inventories.set('source-a', blockedInventory(blocked));
+      f.advance(10_000);
+      return (await f.collector.syncInventory()).reread;
+    };
+    expect(await sync('false')).toEqual([]);
+    const recovered = await sync(false);
+    expect(recovered).toEqual([id]);
+    await f.collector.pollAdded(recovered);
+    expect(usageReads(f)).toBe(1);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(2);
+    expect(await sync(false)).toEqual([]);
+    await sync(true);
+    f.advance(REFRESH_INTERVAL_MS);
+    f.responses.set(usageUrl, { status_code: 429, header: { 'Retry-After': ['600'] }, body: '' });
+    expect(await f.collector.refreshAccount(id)).toBe(false);
+    expect(f.collector.rateLimitedUntilMs(id)).not.toBeNull();
+    await f.collector.pollAdded(await sync(false));
+    f.responses.set(usageUrl, weeklyOnly);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(3);
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(usageReads(f)).toBe(4);
+    expect(f.collector.exhausted.has(id)).toBe(false);
+  });
+
+  test('a new, spent five-hour cap keeps a pending profile check on the short cadence', async () => {
+    const f = fixture(['source-a']);
+    f.responses.set(usageUrl, weeklyOnly);
+    f.responses.set(CLAUDE_PROFILE_URL, profile('default_claude_max_20x'));
+    await f.collector.refresh();
+    f.responses.set(usageUrl, {
+      ...capped,
+      body: { ...capped.body, seven_day: weeklyOnly.body.seven_day },
+    });
+    f.responses.set(CLAUDE_PROFILE_URL, profile('claude_pro'));
+    f.advance(MANUAL_REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    expect(f.store.listAccounts()[0].plan).toBe('default_claude_max_20x');
+    f.advance(REFRESH_INTERVAL_MS);
+    await f.collector.refresh();
+    const [account] = f.store.listAccounts();
+    expect(account.plan).toBe('claude_pro');
+    expect(account.planHistory?.at(-1)?.fromMs).toBe(NOW + MANUAL_REFRESH_INTERVAL_MS);
+  });
+
   test("a claim's forced read puts the account back on 5-minute reads, even when it still shows 0%", async () => {
     const f = fixture(['source-a']);
     f.responses.set(usageUrl, fullyUsed);
