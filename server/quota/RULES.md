@@ -92,7 +92,9 @@ credential UI. The store owns persistence; the collector uses only public APIs.
 - Each enabled account contributes 100 quota points per base-plan unit of its
   subscription (`plans.ts`): one unit is the provider's $20 plan (Claude Pro,
   ChatGPT Plus), and plans count as the providers' published multiples (Claude
-  Max 5x/20x; ChatGPT Pro 10x, Pro 500 25x). ChatGPT plans count double from the
+  Max 5x, Ultra 20x, ChatGPT Pro 10x, Pro 500 25x). `src/domain/quotaPool/claudePlans.ts`
+  maps Claude's historical and current tier IDs to the same names and weights.
+  ChatGPT plans count double from the
   GPT-6.3 Astra launch (user direction, 12 Dec 2026): Plus 2, Pro 20, Pro 500 50.
   Google AI Ultra (`g1-ultra-tier`)
   counts 20 units, like Claude Ultra, and the lower Google AI Ultra Lite (`g1-ultra-lite-tier`)
@@ -101,13 +103,13 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   An unknown plan counts as one unit and is shown as unknown. Points are not tokens.
 - Plans come from provider responses only: Codex's usage `plan_type` and Claude's
   OAuth profile tier. Antigravity's stored plan (from `loadCodeAssist` before 23 Nov
-  2026) is kept and never read again. Claude's is a separate read, asked at most every
-  30 minutes. A
-  targeted refresh, or a poll whose windows suggest a plan change
-  (`planChangeSuspected`: a window in use restarted before its reset, or moved 20+
-  points within one cycle), asks again when the last ask is at least 5 minutes old,
-  so an upgrade or downgrade reweights the pool at the poll that shows it. A failed plan read
-  changes nothing else.
+  2026) is kept and never read again. Claude's separate profile read normally runs every
+  30 minutes. A targeted refresh or a possible plan change brings that check forward,
+  with a 5-minute minimum between attempts. `planChangeSuspected` detects an early
+  restart of a window in use, a rise of at least 20 points within one cycle, or a
+  five-hour window appearing or disappearing between two readings with weekly balances.
+  A new, exhausted window keeps a pending check due at the first eligible collection.
+  Only a profile that names the plan changes its weight. A failed read preserves the last plan.
 - A plan change applies from when it is first seen (`quota_plan_history`). Each sample
   keeps the weight of the plan in force when it was recorded (`planAt`), so an upgrade
   never rescales earlier history, and a rate interval across a change is not burn. A
@@ -182,8 +184,12 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   send is exempt, and a collection's read started after a queued read was asked for is that read.
   A Claude account with a window at 0% whose reset is still ahead, and no extra usage it
   can still spend, is read every 30 minutes (`EXHAUSTED_POLL_INTERVAL_MS`) instead of every 5,
-  and at the earliest reset of either of its account-wide windows; a claimed reset or a restart
-  has the next collection read it anyway (after a restart, a failed read waits for the next check). Its newest reading stays current for two checks
+  and at the earliest reset of either of its account-wide windows. A claimed reset or a restart
+  has the next collection read it anyway (after a restart, a failed read waits for the next check).
+  When the hub's `quota_blocked` changes from true to false, inventory sync queues one
+  targeted read of that enabled, exhausted account. A full collection can also detect the
+  change. The next collection takes over if read spacing or Retry-After prevented the read.
+  Its newest reading stays current for two checks
   (`EXHAUSTED_STALE_MS`), so one failed check is not an error and its burn stays measured.
   Disabled/retired accounts are excluded. A failed inventory cannot look like
   an empty healthy provider. History describes the current eligible membership;
@@ -331,4 +337,4 @@ while collection is running, without requesting additional collections.
   20 s per-account floor or a 429's Retry-After lets the next targeted read run, set only when
   one of them skipped this one, otherwise null. The page-wide refresh answers with the existing `nextRefreshAtMs` (the
   4 minute floor).
-- Billing readings and ChatGPT account IDs are memory-only. Never persist or log the provider account ID or send it to the browser. Codex subscription attempts are gated per account for six hours, including failures and targeted refreshes. Claude profile attempts (which also carry the plan) are gated per account for 30 minutes, including failures; a targeted refresh re-reads after 5 minutes. Claude reads once after restart even with a fresh stored plan. Billing failures preserve the previous reading.
+- Billing readings and ChatGPT account IDs are memory-only. Never persist or log the provider account ID or send it to the browser. Codex subscription attempts are gated per account for six hours, including failures and targeted refreshes. Claude billing uses the profile cadence above, including failed attempts. Claude reads once after restart even with a fresh stored plan. Billing failures preserve the previous reading.

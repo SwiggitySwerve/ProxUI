@@ -50,7 +50,7 @@ export interface InventoryChange {
 
 /**
  * One inventory reconcile: membership changes plus `reread`, accounts worth reading at once because
- * they were signed in again or their sign-in now names a different plan (an upgrade or downgrade).
+ * they were signed in again, their sign-in names a different plan, or a hub quota block lifted.
  */
 export interface InventorySync extends InventoryChange {
   reread: string[];
@@ -108,8 +108,8 @@ export const MANUAL_REFRESH_INTERVAL_MS = 4 * 60_000;
 /** Two usage reads of one Claude account, by any path, are at least this far apart. */
 export const CLAUDE_READ_SPACING_MS = 90_000;
 /**
- * A fully used account (`exhaustedReadAtMs`) is read this often instead: only a window reset or a
- * claimed reset can raise it, and every needless read counts against the usage endpoint.
+ * Default cadence for a fully used account. A reset, a lifted hub block or a pending plan
+ * check may bring the read forward. Every read counts against the usage endpoint.
  */
 export const EXHAUSTED_POLL_INTERVAL_MS = 30 * 60_000;
 /** How long a fully used account's newest reading stays current: one failed check is no error. */

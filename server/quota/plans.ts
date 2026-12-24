@@ -1,10 +1,11 @@
 import type { PoolProfile } from '../../src/domain/providerCatalog';
+import { CLAUDE_PLANS } from '../../src/domain/quotaPool/claudePlans';
 import { isBuiltInPoolProvider } from '../../src/domain/quotaPool/providers';
 import type { BuiltInPoolProviderId, PoolProviderId } from '../../src/domain/quotaPool/types';
 import { isRecord } from '../../src/utils/helpers';
 import { normalizePlanType, parseCodexUsagePayload } from '../../src/utils/quota/parsers';
 import type { QuotaSample } from './types';
-import { sameResetCycle } from './values';
+import { fiveHourWindowPresent, sameResetCycle } from './values';
 
 /**
  * Subscription weight in base-plan units: one unit is the provider's $20 plan (Claude Pro,
@@ -21,16 +22,7 @@ const PLANS: Record<
   BuiltInPoolProviderId,
   Record<string, { multiplier: number; label: string }>
 > = {
-  claude: {
-    claude_pro: { multiplier: 1, label: 'Pro' },
-    default_claude_pro: { multiplier: 1, label: 'Pro' },
-    // Anthropic renamed Max 5x to Max and Max 20x to Ultra on 2026-10-30. Profiles may report
-    // either generation of tier name, so both are listed.
-    default_claude_max_5x: { multiplier: 5, label: 'Max' },
-    default_claude_max: { multiplier: 5, label: 'Max' },
-    default_claude_max_20x: { multiplier: 20, label: 'Ultra' },
-    default_claude_ultra: { multiplier: 20, label: 'Ultra' },
-  },
+  claude: CLAUDE_PLANS,
   codex: {
     plus: { multiplier: 2, label: 'Plus' },
     pro: { multiplier: 20, label: 'Pro' },
@@ -53,7 +45,9 @@ export function planWeight(
 ): { multiplier: number; label: string | null; known: boolean } {
   if (isBuiltInPoolProvider(provider)) {
     const entry = plan && owns(PLANS[provider], plan) ? PLANS[provider][plan] : undefined;
-    return entry ? { ...entry, known: true } : { multiplier: 1, label: plan || null, known: false };
+    return entry
+      ? { multiplier: entry.multiplier, label: entry.label, known: true }
+      : { multiplier: 1, label: plan || null, known: false };
   }
   // Only an identified plan can be weighted; an account that names none stays one unknown unit.
   const units = plan && overrides && owns(overrides, plan) ? overrides[plan] : undefined;
@@ -81,22 +75,31 @@ const PLAN_SIGNAL_PERCENT = 20;
 
 type PoolReading = Pick<QuotaSample, 'window' | 'remainingPercent' | 'resetAtMs'>;
 
+function hasFiveHourWindow(readings: readonly PoolReading[]): boolean | undefined {
+  return fiveHourWindowPresent(
+    readings.find((sample) => sample.window === 'weekly'),
+    readings.find((sample) => sample.window === 'five-hour')
+  );
+}
+
 /**
- * Whether a poll's pool readings (the account-wide five-hour and weekly samples, never per-model
- * limits) suggest the plan changed since the previous poll, so the plan is read now rather than at
- * the next plan interval. An upgrade can open fresh windows before the old ones reset (Google AI
- * Ultra Lite to Ultra did), or keep them and shrink the used share, so what is left rises. So: a
- * window in use restarted before its reset, or rose by at least PLAN_SIGNAL_PERCENT points within
- * one cycle. A drop is never a signal on its own: heavy use looks the same. A window idle at 100%
- * may slide its reset each poll and never counts.
+ * Ask for the plan early if a five-hour window appears or disappears, a window in use
+ * restarts before its reset, or the balance rises by at least PLAN_SIGNAL_PERCENT points
+ * within one cycle. Only account-wide readings count. Heavy use can explain a drop, and
+ * an idle window at 100% may slide its reset on every poll.
  */
 export function planChangeSuspected(
   previous: readonly PoolReading[] | undefined,
   next: readonly PoolReading[],
   nowMs: number
 ): boolean {
+  if (!previous) return false;
+  const hadFiveHour = hasFiveHourWindow(previous);
+  const hasFiveHour = hasFiveHourWindow(next);
+  if (hadFiveHour !== undefined && hasFiveHour !== undefined && hadFiveHour !== hasFiveHour)
+    return true;
   return next.some((window) => {
-    const before = previous?.find((candidate) => candidate.window === window.window);
+    const before = previous.find((candidate) => candidate.window === window.window);
     if (
       !before ||
       before.remainingPercent === null ||

@@ -173,6 +173,8 @@ interface InventoryAccount {
   signInPlan: string | null;
   /** When the hub took on this login (`adopted_at`); renewing it keeps the time. Null if unknown. */
   signedInAt: string | null;
+  /** Only an explicit true-to-false transition can bring forward an exhausted account's read. */
+  quotaBlocked: boolean | null;
 }
 
 interface InventoryGroup {
@@ -274,6 +276,7 @@ function inventory(payload: unknown, provider: PoolProviderId, nowMs: number): I
           ? file.id_token.plan_type
           : null,
       signedInAt: boundedString(file.adopted_at, 64) ? file.adopted_at : null,
+      quotaBlocked: typeof file.quota_blocked === 'boolean' ? file.quota_blocked : null,
       account: {
         id,
         provider,
@@ -494,6 +497,7 @@ export class QuotaCollector {
   private readonly signInPlans = new Map<string, string>();
   /** When each account's login was made, at the last inventory read (`signedInAt`). */
   private readonly signedInAt = new Map<string, string | null>();
+  private readonly quotaBlocked = new Set<string>();
   private readonly latestBilling = new Map<string, AccountBilling>();
   private readonly latestWindows = new Map<string, AccountQuotaWindow[]>();
   /** Each account's last pool samples, compared with the next poll's (`planChangeSuspected`). */
@@ -537,8 +541,8 @@ export class QuotaCollector {
   /**
    * Fully used Claude accounts: a full collection skips each until `checkAtMs` (30 minutes after
    * its last read) unless `resumeAtMs`, when one of its windows resets, comes first. `failed`: that
-   * last read failed, so its issue stays raised while the account is skipped. `readNext`: a reset
-   * was claimed since, so the next collection reads it anyway; until a read says the account is
+   * last read failed, so its issue stays raised while the account is skipped. `readNext`: a reset,
+   * sign-in or hub recovery calls for an earlier read. Until a read says the account is
    * still fully used, it keeps only the longer staleness.
    */
   private readonly exhaustedPolls = new Map<
@@ -945,6 +949,7 @@ export class QuotaCollector {
       this.billingAttempts.delete(id);
       this.signInPlans.delete(id);
       this.signedInAt.delete(id);
+      this.quotaBlocked.delete(id);
       this.latestBilling.delete(id);
       this.latestWindows.delete(id);
       this.latestPoolSamples.delete(id);
@@ -1465,7 +1470,14 @@ export class QuotaCollector {
       const observedAt = storedPlans.get(account.id) ?? null;
       const attemptedAt = this.profileAttempts.get(account.id) ?? null;
       const last = Math.max(observedAt ?? -Infinity, attemptedAt ?? -Infinity);
-      if (this.profileAttempts.has(account.id) && this.now() - last < planIntervalMs) return;
+      if (this.profileAttempts.has(account.id) && this.now() - last < planIntervalMs) {
+        // A downgrade can add an already exhausted window. Keep the pending plan check
+        // on the short cadence even when the usage poll just switched to 30 minutes.
+        const exhausted = this.exhaustedPolls.get(account.id);
+        if (exhausted && this.suspectedPlanChanges.has(account.id))
+          exhausted.checkAtMs = Math.min(exhausted.checkAtMs, last + planIntervalMs);
+        return;
+      }
       this.profileAttempts.set(account.id, this.now());
       this.suspectedPlanChanges.delete(account.id);
       try {
@@ -2002,7 +2014,17 @@ export class QuotaCollector {
         change.removed.push(...changed.removed);
         change.purged.push(...changed.purged);
         const reread = new Set<string>();
-        for (const { account, signedInAt } of accounts) {
+        for (const { account, signedInAt, quotaBlocked } of accounts) {
+          if (quotaBlocked === true) this.quotaBlocked.add(account.id);
+          if (quotaBlocked === false && this.quotaBlocked.delete(account.id)) {
+            // A lifted hub cooldown is a reason to check usage. Keep the usage endpoint's
+            // own Retry-After and read spacing, even if a targeted read has to wait.
+            const exhausted = this.exhaustedPolls.get(account.id);
+            if (exhausted && poll && !account.disabled) {
+              exhausted.readNext = true;
+              reread.add(account.id);
+            }
+          }
           const before = this.signedInAt.get(account.id);
           this.signedInAt.set(account.id, signedInAt);
           if (before === undefined || signedInAt === null || before === signedInAt) continue;

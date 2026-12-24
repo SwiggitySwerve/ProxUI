@@ -56,6 +56,7 @@ Before any change to an account, a credential or a provider:
 - [ ] **Change the owner, not a screen.**
   - Sign-in required is the hub's `requires_sign_in`, persisted by ProxD. ProxUI copies that field, in the collector and the auth-file normaliser, and never infers sign-in from status text.
   - Read status, the no-five-hour-limit rule, plan and label live in `server/quota/accountState.ts`.
+  - For served Claude accounts, only the provider profile confirms a new tier. The collector owns early reads after changes to quota windows or a hub quota block. Preserve provider read spacing and Retry-After.
   - Source membership is the effective manifest; the browser registry is its only client copy.
   - Provider membership within a source is the collector's `sourceCatalogEntries` contract.
 - [ ] **Ask what the backend forgets.** Hub runtime state (for example status and status message) resets on a hub restart. Make the owner persist what must survive; never rebuild it downstream from guesses.

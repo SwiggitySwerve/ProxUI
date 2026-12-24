@@ -4,6 +4,7 @@
  */
 import { afterEach, describe, expect, test } from 'bun:test';
 import { readFileSync } from 'node:fs';
+import { planWeight } from '../server/quota/plans';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '../src/i18n';
@@ -295,6 +296,21 @@ describe('server numbers in the shared quota store', () => {
   };
   const claudeFile = { name: 'ann.json', type: 'claude', auth_index: 'ann' };
   const codexFile = { name: 'cy.json', type: 'codex', auth_index: 'cy' };
+
+  test.each([
+    'default_claude_max_20x',
+    'default_claude_ultra',
+    'default_claude_max_5x',
+    'default_claude_max',
+    'claude_pro',
+  ])('every card locale names %s the same as the pool', (type) => {
+    const { label, known } = planWeight('claude', type);
+    const served = account('claude-primary', 'claude', 'ann', { plan: { label, known, type } });
+    const key = serverClaudeState(served, t).planType;
+    for (const language of ['en', 'ko', 'vi', 'zh-CN', 'zh-TW', 'ru']) {
+      expect(i18n.getResource(language, 'translation', `claude_quota.${key}`)).toBe(label);
+    }
+  });
 
   test('a served Claude account shows the server windows, read when the server observed them', () => {
     const store = createQuotaStore();

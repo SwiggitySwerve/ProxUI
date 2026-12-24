@@ -20,6 +20,11 @@ Provider data modules own quota fetching and state construction. Numerical rules
   yet shows as not loaded; it is not read on the hub. These pages hold no hub auto-poll for a served
   account: no reset-grant read on mount (the held resets come from the server reading), and the
   page-wide Refresh asks the server for one collection instead of reading each account.
+- For served Claude accounts, prox-history confirms tiers from the provider profile. It checks
+  sooner when the five-hour window appears or disappears and rechecks exhausted balances when
+  the hub lifts a quota block. The account cards and pools use their usual polls for these changes.
+  Served and hub-direct cards share `src/domain/quotaPool/claudePlans.ts` with the pool.
+  Both generations of Claude tier IDs display as Max and Ultra.
 - Refresh on a served account is `POST /prox/refresh {accountId}`; when the server's 20 s floor
   skipped it (or its 4 minute floor skipped the page-wide one) the card says "read N min ago, next
   read at HH:MM" (`QuotaFreshness`, the store's `nextReadAt`) instead of failing silently.

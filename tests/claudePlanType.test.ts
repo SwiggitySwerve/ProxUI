@@ -60,8 +60,12 @@ describe('Claude plan type', () => {
   test.each([
     ['default_claude_max_20x', 'plan_max20'],
     ['default_claude_max_5x', 'plan_max5'],
+    ['default_claude_ultra', 'plan_max20'],
+    ['  DEFAULT_CLAUDE_ULTRA  ', 'plan_max20'],
+    ['default_claude_max', 'plan_max'],
+    ['custom_claude_max_20x', 'plan_max20'],
     ['  DEFAULT_CLAUDE_MAX_20X  ', 'plan_max20'],
-  ] as const)('separates Max by the organization rate-limit tier %s', (tier, expected) => {
+  ] as const)('recognizes the Max or Ultra organization tier %s', (tier, expected) => {
     expect(
       resolveClaudePlanType({
         account: { has_claude_max: true, has_claude_pro: true },

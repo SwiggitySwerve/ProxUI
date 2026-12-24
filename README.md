@@ -39,6 +39,11 @@ ProxUI is a fork of [CLI Proxy API Management Center](https://github.com/router-
 
 It keeps everything from upstream: dashboard, visual and YAML configuration, AI providers, auth files and OAuth, per-provider quotas, logs, plugins and system information. The UI speaks **English, 简体中文, 繁體中文, Русский, 한국어 and Tiếng Việt**.
 
+Claude tiers come from Anthropic’s profile. The quota service normally checks it every 30 minutes.
+When the five-hour limit appears or disappears, or you refresh the account, it can check again
+after five minutes. When ProxD lifts a block on an exhausted account, the service requests a fresh
+balance as soon as provider limits allow.
+
 ## Screenshots
 
 All screenshots use the synthetic test fixtures, never real accounts or keys.

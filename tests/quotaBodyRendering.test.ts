@@ -328,6 +328,7 @@ describe('a served card for an account with no 5-hour limit', () => {
     const markup = renderToStaticMarkup(
       createElement(ClaudeQuotaBody, { quota, classes, factsInPanel: true, fixedSlots })
     );
+    expect(markup).toContain('>Ultra</span>');
     expect(markup.match(/No 5-hour limit/g)).toHaveLength(1);
     // The optional slots (Opus, Sonnet…) keep their own placeholders; the 5-hour one is not one.
     expect(markup).not.toMatch(/5-hour limit<\/span><div class="quotaMeta"><span class="quotaPercent">–</);
