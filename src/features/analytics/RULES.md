@@ -4,11 +4,17 @@ prox-usage owns token accounting, cost, coverage, rate resolution and performanc
 `src/domain/analytics/types.ts`. This feature renders those values; it must not calculate
 prices, token relationships, ratios or aggregate metrics from request pages.
 
-The UI owns UTC range selection, cursor navigation, formatting and chart geometry. Timeline
+A custom range is two calendar days in the page's zone, both included whole, kept in the address
+as `range=custom&from=YYYY-MM-DD&to=YYYY-MM-DD`. `src/domain/analytics/rangeLimits.ts` owns the
+longest range for the picker and prox-usage alike: 92 days in day buckets, 31 in hour buckets.
+
+The UI owns range selection, cursor navigation, formatting and chart geometry. Timeline
 lines use actual bucket timestamps and never connect missing measurements. prox-usage returns only
 buckets that hold events, so when coverage is `raw_complete` an absent bucket is a quiet period:
 sums (events, tokens, cost) draw it as zero; durations and TTFT still break the line. With
-partial coverage every absent bucket stays a gap. A chart drilldown
+partial coverage every absent bucket stays a gap. Series of different sizes or units each get a
+lane with its own scale; only series in one unit share a plot. Each metric has one ink on every
+tab (`AnalyticsPage.module.scss`), never a provider or status colour. A chart drilldown
 retains all query filters and clears only pagination. Rate inventory is a current configured
 rate reference, including unused/unpriced registrations; it is not historical spend.
 

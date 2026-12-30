@@ -17,6 +17,7 @@ import {
   IconTimer,
   IconUpload,
 } from '@/components/ui/icons';
+import { withinRangeLimit } from '@/domain/analytics/rangeLimits';
 import { AnalyticsChart } from './AnalyticsChart';
 import { HourHeatmap } from './HourHeatmap';
 import { accountName } from './accountName';
@@ -50,21 +51,18 @@ type View = Exclude<AnalyticsTab, 'rates' | 'requests' | 'routing'>;
 const METRIC_COLOR: Partial<Record<Metric, string>> = {
   calls: 'var(--analytics-requests)',
   total_tokens: 'var(--analytics-tokens)',
-  input_tokens: 'var(--analytics-tokens)',
-  // Token series share the token ink and are told apart by line style.
-  output_tokens: 'var(--analytics-tokens)',
-  cache_read_tokens: 'var(--analytics-tokens)',
+  input_tokens: 'var(--analytics-input)',
+  output_tokens: 'var(--analytics-output)',
+  cache_read_tokens: 'var(--analytics-cache-read)',
   cost: 'var(--analytics-cost)',
-  // Every token and count metric keeps its family's ink, charted or not.
-  cache_creation_tokens: 'var(--analytics-tokens)',
-  reasoning_tokens: 'var(--analytics-tokens)',
-  uncached_input_tokens: 'var(--analytics-tokens)',
+  cache_creation_tokens: 'var(--analytics-cache-write)',
+  reasoning_tokens: 'var(--analytics-reasoning)',
+  uncached_input_tokens: 'var(--analytics-uncached)',
   priced_calls: 'var(--analytics-requests)',
   unpriced_calls: 'var(--analytics-requests)',
-  // Durations share the neutral duration ink, never the request-count white.
-  p95_latency_ms: 'var(--analytics-duration)',
-  average_latency_ms: 'var(--analytics-duration)',
-  p95_ttft_ms: 'var(--analytics-duration)',
+  p95_latency_ms: 'var(--analytics-p95)',
+  average_latency_ms: 'var(--analytics-average)',
+  p95_ttft_ms: 'var(--analytics-ttft)',
 };
 const ICONS: Record<Metric, ComponentType<{ size?: number }>> = {
   calls: IconInbox,
@@ -105,13 +103,13 @@ const cards: Record<View, Metric[]> = {
   cost: ['cost', 'priced_calls', 'unpriced_calls'],
   performance: ['p95_latency_ms', 'average_latency_ms', 'p95_ttft_ms'],
 };
-/** Durations share one millisecond scale and one ink, told apart by line style. */
+/** Durations share one millisecond scale, so they share a plot; the dash backs up the colour. */
 const trends: Record<View, { metric: Metric; dash?: TrendSeries['dash'] }[]> = {
   overview: [{ metric: 'calls' }, { metric: 'total_tokens' }, { metric: 'cost' }],
   tokens: [
     { metric: 'total_tokens' },
-    { metric: 'output_tokens', dash: 'dashed' },
-    { metric: 'cache_read_tokens', dash: 'dotted' },
+    { metric: 'output_tokens' },
+    { metric: 'cache_read_tokens' },
   ],
   cost: [{ metric: 'cost' }],
   // TTFT has its own chart: mixed methods, and far smaller than execution durations.
@@ -391,7 +389,7 @@ export function AnalyticsViews({
                   {
                     key: 'p95_ttft_ms',
                     label: t('analytics.metrics.p95_ttft_ms'),
-                    color: 'var(--analytics-duration)',
+                    color: 'var(--analytics-ttft)',
                   },
                 ]}
                 points={data.timeline.map((point) => ({
@@ -482,23 +480,26 @@ export function AnalyticsViews({
               />
             </div>
           )}
-          {/* One hour has nothing to compare; Today at noon already has twelve. */}
-          {tab === 'overview' && data.to_ms - data.from_ms > 3_600_000 && (
-            <HourHeatmap
-              title={t('analytics.heatmap.title', {
-                zone: rangeZoneLabel(zone, data.from_ms, data.to_ms, i18n.language),
-              })}
-              zone={zone}
-              weekly={data.weekly}
-              // The page's hourly series: quiet hours are zeros only with complete coverage.
-              points={new Map(hourly('calls').map((point) => [point.at, point.value]))}
-              from={data.from_ms}
-              to={data.to_ms}
-              hourly={data.granularity === 'hour'}
-              onSelect={onBucket}
-              onShowHourly={onShowHourly}
-            />
-          )}
+          {/* One hour has nothing to compare; Today at noon already has twelve. A range too long
+              for hourly buckets has no hours to map. */}
+          {tab === 'overview' &&
+            data.to_ms - data.from_ms > 3_600_000 &&
+            withinRangeLimit(data.from_ms, data.to_ms, 'hour') && (
+              <HourHeatmap
+                title={t('analytics.heatmap.title', {
+                  zone: rangeZoneLabel(zone, data.from_ms, data.to_ms, i18n.language),
+                })}
+                zone={zone}
+                weekly={data.weekly}
+                // The page's hourly series: quiet hours are zeros only with complete coverage.
+                points={new Map(hourly('calls').map((point) => [point.at, point.value]))}
+                from={data.from_ms}
+                to={data.to_ms}
+                hourly={data.granularity === 'hour'}
+                onSelect={onBucket}
+                onShowHourly={onShowHourly}
+              />
+            )}
         </>
       )}
     </>

@@ -3098,8 +3098,7 @@
     "trend_help": "各线共用时间轴。每个时间段都可操作，激活后打开对应事件。",
     "trend_hint": "悬停或聚焦某个时间以比较数值；激活可打开匹配事件。",
     "trend_reference_hint": "悬停某个时间以比较数值。",
-    "trend_own_scale": "各线使用独立刻度，请对照标有相同颜色和线型的坐标轴读取。空缺表示未测量的时段。",
-    "trend_own_scale_narrow": "各线使用独立刻度，范围见图例。空缺表示未测量的时段。",
+    "trend_own_scale": "每条泳道使用独立刻度。空缺表示未测量的时段。",
     "empty_title": "没有保留的事件",
     "empty_unfiltered": "此时间范围内没有保留任何事件。请选择更长的范围以查看更早的数据。",
     "trend_gaps": "空缺表示未测量的时段。",
@@ -3120,7 +3119,8 @@
       "today": "今天",
       "yesterday": "昨天",
       "7d": "最近 7 天",
-      "30d": "最近 30 天"
+      "30d": "最近 30 天",
+      "custom": "自定义"
     },
     "bucket": "分桶粒度",
     "buckets": {
@@ -3360,7 +3360,17 @@
       "first_response_ms": "首次响应偏移 · 毫秒",
       "first_content_ms": "首次内容偏移 · 毫秒",
       "recorded_ms": "记录偏移 · 毫秒"
-    }
+    },
+    "custom": {
+      "title": "自定义日期范围",
+      "from": "开始日期",
+      "to": "结束日期",
+      "days_other": "{{count}} 天",
+      "invalid": "开始日期不能晚于结束日期。",
+      "too_long": "最多选择 {{count}} 天。",
+      "hourly_limit": "按小时分组最多支持 {{count}} 天"
+    },
+    "trend_peak": "峰值 {{value}} · {{time}}"
   },
   "account_details": {
     "reset_account_off": "账号已关闭，启用后才能使用重置。",

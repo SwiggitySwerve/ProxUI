@@ -117,6 +117,18 @@ export function localDayStart(zone: string, ms: number): number {
   return start;
 }
 
+/** The first instant of a calendar date (`YYYY-MM-DD`) in `zone`. */
+export function dateStart(zone: string, date: string): number {
+  // Local noon is inside the date in every zone, whatever its offset or clock change.
+  const noon = Date.parse(`${date}T12:00:00Z`);
+  return localDayStart(zone, noon - zoneOffsetMinutes(zone, noon) * 60_000);
+}
+
+/** The local calendar date (`YYYY-MM-DD`) of `ms` in `zone`. */
+export function dateIn(zone: string, ms: number): string {
+  return new Date(localDateKey(zone, ms)).toISOString().slice(0, 10);
+}
+
 /** The local day after the one starting at `dayStart` (23, 24 or 25 hours later). */
 export function nextLocalDay(zone: string, dayStart: number): number {
   return localDayStart(zone, dayStart + DAY + 2 * HOUR);

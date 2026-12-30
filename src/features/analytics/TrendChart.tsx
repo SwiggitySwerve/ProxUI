@@ -1,10 +1,11 @@
-import { useId, useState } from 'react';
+import { Fragment, useId, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lineSegments, niceMaximum, smoothPath, timeTicks } from './chartGeometry';
 import {
   analyticsCompact,
   analyticsNumber,
   analyticsShortTime,
+  analyticsTime,
   analyticsTimeWithZone,
 } from './format';
 import { inRangeBucketTime, localDayStart } from '@/domain/analytics/timeZone';
@@ -15,7 +16,7 @@ export interface TrendSeries {
   label: string;
   /** CSS colour for the line; meaning is fixed per metric across the page. */
   color: string;
-  dash?: 'dashed' | 'dotted';
+  dash?: 'dashed';
   currency?: boolean;
 }
 export interface TrendPoint {
@@ -25,11 +26,14 @@ export interface TrendPoint {
 
 const FRAME = { left: 0, right: 1000, top: 10, bottom: 230 };
 const TICKS = [1, 0.75, 0.5, 0.25, 0];
-const DASH = { dashed: '12 6', dotted: '1 7' };
+/** Lanes are short: top, middle and zero. */
+const LANE_TICKS = [1, 0.5, 0];
+const DASH = { dashed: '12 6' };
 
 /**
- * Several timeline series on one time axis. Each line uses its own scale unless `sharedScale`
- * (same unit); a missing bucket or null value breaks the line instead of bridging it.
+ * Several timeline series on one time axis. Series of different sizes or units each get a lane
+ * with its own scale, so heights never compare across them; `sharedScale` (same unit) puts them
+ * in one plot. A missing bucket or null value breaks the line instead of bridging it.
  */
 export function TrendChart({
   title,
@@ -72,9 +76,11 @@ export function TrendChart({
     )
   );
   const measured = series.map((_, index) => points.some((p) => p.values[index] !== null));
-  // Area fill only reads as volume when runs are long; sparse charts keep lines and markers.
-  const filled = area && (lines[0]?.segments.some((segment) => segment.length > 2) ?? false);
   const single = series.length === 1;
+  const lanes = !single && !sharedScale;
+  // Area fill only reads as volume when runs are long; sparse charts keep lines and markers.
+  const filled = (index: number) =>
+    area && (lanes || index === 0) && lines[index].segments.some((segment) => segment.length > 2);
   const value = (index: number, v: number | null | undefined) =>
     analyticsNumber(v ?? null, i18n.language, series[index].currency);
   const labelAt = (at: number) => (daily ? at : inRangeBucketTime(at, from));
@@ -86,24 +92,31 @@ export function TrendChart({
   };
   const current = points.find((p) => p.at === inspected);
   const anyMeasured = measured.some(Boolean);
-  // No measured value means no scale to show: an all-zero axis would read as real zeros.
-  const axes = !anyMeasured
-    ? []
-    : sharedScale
-      ? [0]
-      : series
-          .map((_, index) => index)
-          .filter((index) => measured[index])
-          .slice(0, 3);
+  /** The series drawn in each plot: one plot for all, or a lane apiece. */
+  const plots = lanes ? series.map((_, index) => [index]) : [series.map((_, index) => index)];
+  const ticksOf = lanes ? LANE_TICKS : TICKS;
+  /** Under a lane's name: the value at the inspected time, else where the lane peaked. */
+  const laneNote = (index: number) => {
+    if (!measured[index]) return t('analytics.no_data');
+    if (current) return value(index, current.values[index]);
+    const top = points.reduce((best, point) =>
+      (point.values[index] ?? -Infinity) > (best.values[index] ?? -Infinity) ? point : best
+    );
+    const at = labelAt(top.at);
+    return t('analytics.trend_peak', {
+      value: analyticsCompact(top.values[index], i18n.language, series[index].currency),
+      time: daily
+        ? analyticsShortTime(at, i18n.language, true, zone)
+        : analyticsTime(at, i18n.language, zone),
+    });
+  };
   const pct = (at: number) => ((at - from) / Math.max(1, to - from)) * 100;
   const ticks = timeTicks(from, to, interval, 6, zone);
-  // One count format for the whole chart, so neighbouring axes never mix 2,000 with 20K.
-  const compactCounts = series.some((s, index) => !s.currency && lines[index].maximum >= 10_000);
   const tick = (index: number, fraction: number) => {
     const v = lines[index].maximum * fraction;
     if (series[index].currency && lines[index].maximum < 10_000) {
       // Enough decimals for the tick step: $2 steps need none, $2.50 steps need cents.
-      const step = lines[index].maximum / 4;
+      const step = lines[index].maximum / (ticksOf.length - 1);
       let digits = 0;
       while (digits < 8 && Math.abs(step * 10 ** digits - Math.round(step * 10 ** digits)) > 1e-9)
         digits++;
@@ -115,8 +128,8 @@ export function TrendChart({
         maximumFractionDigits: digits,
       }).format(v);
     }
-    // Compact only from 1,000 up; a 0–1 axis beside a 10K axis keeps 0.25, not 0.3.
-    return (series[index].currency || compactCounts) && Math.abs(v) >= 1000
+    // One format per axis, so its ticks never mix 2,500 with 10K.
+    return lines[index].maximum >= 10_000 && Math.abs(v) >= 1000
       ? analyticsCompact(v, i18n.language, series[index].currency)
       : analyticsNumber(v, i18n.language, series[index].currency);
   };
@@ -124,7 +137,7 @@ export function TrendChart({
     <section className={`${styles.panel} ${styles.trend}`} aria-labelledby={id}>
       <div className={styles.trendHeader}>
         <h3 id={id}>{title}</h3>
-        {!single && measured.some(Boolean) && (
+        {!single && !lanes && anyMeasured && (
           <ul className={styles.legend} aria-label={t('analytics.legend')}>
             {series.map((s, index) => (
               <li key={s.key} data-empty={!measured[index]}>
@@ -140,10 +153,6 @@ export function TrendChart({
                 </svg>
                 {s.label}
                 {!measured[index] && ` · ${t('analytics.no_data')}`}
-                {/* Narrow screens drop the coloured right axes; their ranges move here. */}
-                {!sharedScale && index > 0 && measured[index] && (
-                  <span className={styles.narrowOnly}> · 0–{tick(index, 1)}</span>
-                )}
               </li>
             ))}
           </ul>
@@ -153,120 +162,143 @@ export function TrendChart({
         <p className={styles.muted}>{t('analytics.empty_chart')}</p>
       ) : (
         <>
-          <div className={styles.trendPlot} data-axes={axes.length} data-empty={!anyMeasured}>
-            {/* Keeps the plot's left edge aligned with neighbouring charts. */}
-            {axes.length === 0 && <div className={styles.trendAxis} data-side="left" />}
-            {axes.map((index) => (
-              <div
-                key={index}
-                className={styles.trendAxis}
-                data-side={index === 0 ? 'left' : 'right'}
-                style={{ color: sharedScale ? undefined : series[index].color }}
-                aria-hidden="true"
-              >
-                {TICKS.map((fraction) => (
-                  <span key={fraction}>
-                    {/* Same-ink series are told apart by line style; the top label shows it. */}
-                    {fraction === 1 && !single && !sharedScale && (
-                      <svg viewBox="0 0 24 8" className={styles.axisKey}>
-                        <line
-                          x1="2"
-                          y1="4"
-                          x2="22"
-                          y2="4"
-                          style={{ stroke: series[index].color }}
-                          strokeDasharray={
-                            series[index].dash ? DASH[series[index].dash] : undefined
-                          }
-                        />
-                      </svg>
+          <div
+            className={styles.trendPlot}
+            data-lanes={lanes}
+            data-empty={!anyMeasured}
+            style={{ ['--lanes' as string]: plots.length }}
+          >
+            {plots.map((indexes, lane) => {
+              const lead = indexes[0];
+              const gradient = `${id}-fill-${lane}`;
+              return (
+                <Fragment key={series[lead].key}>
+                  {lanes && (
+                    <div
+                      className={styles.laneHead}
+                      style={{
+                        ['--lane' as string]: lane,
+                        ['--ink' as string]: series[lead].color,
+                      }}
+                    >
+                      <span>{series[lead].label}</span>
+                      <small>{laneNote(lead)}</small>
+                    </div>
+                  )}
+                  {/* The axis always keeps its gutter, so plots line up between charts. No measured
+                      value means no scale to show: an all-zero axis would read as real zeros. */}
+                  <div
+                    className={styles.trendAxis}
+                    style={{ ['--lane' as string]: lane }}
+                    aria-hidden="true"
+                  >
+                    {indexes.some((index) => measured[index]) &&
+                      ticksOf.map((fraction) => <span key={fraction}>{tick(lead, fraction)}</span>)}
+                  </div>
+                  <svg
+                    viewBox={`0 0 ${FRAME.right} 240`}
+                    preserveAspectRatio="none"
+                    className={styles.trendSvg}
+                    style={{ ['--lane' as string]: lane }}
+                    aria-hidden="true"
+                  >
+                    <linearGradient id={gradient} x1="0" y1="0" x2="0" y2="1">
+                      <stop
+                        offset="0"
+                        stopOpacity="0.32"
+                        style={{ stopColor: series[lead].color }}
+                      />
+                      <stop
+                        offset="1"
+                        stopOpacity="0.02"
+                        style={{ stopColor: series[lead].color }}
+                      />
+                    </linearGradient>
+                    {ticksOf.map((fraction) => (
+                      <line
+                        key={fraction}
+                        x1={FRAME.left}
+                        x2={FRAME.right}
+                        y1={FRAME.bottom - fraction * (FRAME.bottom - FRAME.top)}
+                        y2={FRAME.bottom - fraction * (FRAME.bottom - FRAME.top)}
+                        className={fraction === 0 ? styles.axis : styles.gridLine}
+                        vectorEffect="non-scaling-stroke"
+                      />
+                    ))}
+                    {indexes.map((index) =>
+                      lines[index].segments.map((segment, part) => {
+                        const path = smoothPath(segment);
+                        return (
+                          <g key={`${series[index].key}-${part}`}>
+                            {filled(index) && segment.length > 1 && (
+                              <path
+                                d={`${path} L${segment[segment.length - 1][0]},${FRAME.bottom} L${segment[0][0]},${FRAME.bottom} Z`}
+                                fill={`url(#${gradient})`}
+                              />
+                            )}
+                            {segment.length > 1 && (
+                              <path
+                                d={path}
+                                style={{ stroke: series[index].color }}
+                                strokeDasharray={
+                                  series[index].dash ? DASH[series[index].dash] : undefined
+                                }
+                                className={styles.trendLine}
+                                vectorEffect="non-scaling-stroke"
+                              />
+                            )}
+                            {/* Short runs and lone hours get a marker per reading, not a slope or stub. */}
+                            {segment.length <= 2 &&
+                              segment.map(([x, y]) => (
+                                <path
+                                  key={x}
+                                  d={`M${x},${y} l0.01,0`}
+                                  style={{ stroke: series[index].color }}
+                                  className={styles.trendPoint}
+                                  vectorEffect="non-scaling-stroke"
+                                />
+                              ))}
+                          </g>
+                        );
+                      })
                     )}
-                    {tick(index, fraction)}
-                  </span>
-                ))}
-              </div>
-            ))}
+                    {current &&
+                      indexes.map((index) => {
+                        const v = current.values[index];
+                        return v === null ? null : (
+                          <path
+                            key={index}
+                            d={`M${lines[index].x(current.at)},${lines[index].y(v)} l0.01,0`}
+                            style={{ stroke: series[index].color }}
+                            className={styles.trendDot}
+                            vectorEffect="non-scaling-stroke"
+                          />
+                        );
+                      })}
+                  </svg>
+                </Fragment>
+              );
+            })}
+            {/* One layer over every lane: a time is one control, and its guide crosses them all. */}
             <svg
               viewBox={`0 0 ${FRAME.right} 240`}
               preserveAspectRatio="none"
-              className={styles.trendSvg}
+              className={styles.trendHits}
               role="group"
               aria-labelledby={`${id}-title`}
               onMouseLeave={() => setInspected(null)}
             >
               <title id={`${id}-title`}>{title}</title>
               <desc>{t('analytics.trend_help')}</desc>
-              {TICKS.map((tick) => (
+              {current && (
                 <line
-                  key={tick}
-                  x1={FRAME.left}
-                  x2={FRAME.right}
-                  y1={FRAME.bottom - tick * (FRAME.bottom - FRAME.top)}
-                  y2={FRAME.bottom - tick * (FRAME.bottom - FRAME.top)}
-                  className={tick === 0 ? styles.axis : styles.gridLine}
+                  x1={lines[0].x(current.at)}
+                  x2={lines[0].x(current.at)}
+                  y1="0"
+                  y2="240"
+                  className={styles.guide}
                   vectorEffect="non-scaling-stroke"
                 />
-              ))}
-              {lines.map((line, index) =>
-                line.segments.map((segment, part) => {
-                  const path = smoothPath(segment);
-                  return (
-                    <g key={`${series[index].key}-${part}`}>
-                      {index === 0 && filled && segment.length > 1 && (
-                        <path
-                          d={`${path} L${segment[segment.length - 1][0]},${FRAME.bottom} L${segment[0][0]},${FRAME.bottom} Z`}
-                          style={{ fill: series[index].color }}
-                          className={styles.trendArea}
-                        />
-                      )}
-                      {segment.length > 1 && (
-                        <path
-                          d={path}
-                          style={{ stroke: series[index].color }}
-                          strokeDasharray={
-                            series[index].dash ? DASH[series[index].dash] : undefined
-                          }
-                          className={styles.trendLine}
-                          vectorEffect="non-scaling-stroke"
-                        />
-                      )}
-                      {/* Short runs and lone hours get a marker per reading, not a slope or stub. */}
-                      {segment.length <= 2 &&
-                        segment.map(([x, y]) => (
-                          <path
-                            key={x}
-                            d={`M${x},${y} l0.01,0`}
-                            style={{ stroke: series[index].color }}
-                            className={styles.trendPoint}
-                            vectorEffect="non-scaling-stroke"
-                          />
-                        ))}
-                    </g>
-                  );
-                })
-              )}
-              {current && (
-                <g aria-hidden="true">
-                  <line
-                    x1={lines[0].x(current.at)}
-                    x2={lines[0].x(current.at)}
-                    y1={FRAME.top}
-                    y2={FRAME.bottom}
-                    className={styles.guide}
-                    vectorEffect="non-scaling-stroke"
-                  />
-                  {current.values.map((v, index) =>
-                    v === null ? null : (
-                      <path
-                        key={index}
-                        d={`M${lines[index].x(current.at)},${lines[index].y(v)} l0.01,0`}
-                        style={{ stroke: series[index].color }}
-                        className={styles.trendDot}
-                        vectorEffect="non-scaling-stroke"
-                      />
-                    )
-                  )}
-                </g>
               )}
               {points.map((point) => {
                 const left = inRangeBucketTime(point.at, from);
@@ -329,16 +361,11 @@ export function TrendChart({
           </div>
           {anyMeasured && (
             <p className={styles.trendScale}>
-              {single ? (
-                t('analytics.trend_gaps')
-              ) : sharedScale ? (
-                t('analytics.trend_shared_scale')
-              ) : (
-                <>
-                  <span className={styles.wideOnly}>{t('analytics.trend_own_scale')}</span>
-                  <span className={styles.narrowOnly}>{t('analytics.trend_own_scale_narrow')}</span>
-                </>
-              )}
+              {single
+                ? t('analytics.trend_gaps')
+                : sharedScale
+                  ? t('analytics.trend_shared_scale')
+                  : t('analytics.trend_own_scale')}
             </p>
           )}
           <output className={styles.chartReadout} aria-live="polite">

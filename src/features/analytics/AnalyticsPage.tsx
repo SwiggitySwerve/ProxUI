@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import type { AnalyticsQuery, AnalyticsRequest } from '@/domain/analytics/types';
@@ -18,6 +18,8 @@ import {
   analyticsTabs,
   servedBucketQuery,
   buckets,
+  customDayCount,
+  customDays,
   nextPageQuery,
   rangeQuery,
   ranges,
@@ -26,16 +28,20 @@ import {
   type AnalyticsBucket,
   type AnalyticsRange,
   type AnalyticsTab,
+  type CustomDays,
   addressProvider,
   startingFilters,
 } from './queryState';
+import { dateIn } from '@/domain/analytics/timeZone';
+import { MAX_RANGE_DAYS, withinRangeLimit } from '@/domain/analytics/rangeLimits';
+import { DateRangePicker } from './DateRangePicker';
 import { AnalyticsViews } from './AnalyticsViews';
 import { ModelRates } from './ModelRates';
 import { RoutingView } from './RoutingView';
 import { browserZone, preferredZone, useDisplayZoneStore, zoneName } from './displayZone';
 import { usePrivacyStore } from '@/stores/usePrivacyStore';
 import { RequestTable } from './RequestTable';
-import { analyticsTime, analyticsTimeWithZone } from './format';
+import { analyticsDays, analyticsTime, analyticsTimeWithZone } from './format';
 import { readAnalyticsUiState, writeAnalyticsUiState } from './uiState';
 import styles from './AnalyticsPage.module.scss';
 
@@ -57,12 +63,21 @@ function Pills<T extends string>({
   current,
   onPick,
   name,
+  disabled,
+  disabledTitle,
+  children,
 }: {
   label: string;
   values: readonly T[];
-  current: T;
+  /** The pressed option; undefined when `children` holds it. */
+  current: T | undefined;
   onPick: (value: T) => void;
   name: (value: T) => string;
+  /** One option the current view cannot offer, and why. */
+  disabled?: T;
+  disabledTitle?: string;
+  /** A further option that opens its own control. */
+  children?: ReactNode;
 }) {
   return (
     <div role="group" aria-label={label} className={styles.segmented}>
@@ -71,13 +86,27 @@ function Pills<T extends string>({
           type="button"
           key={value}
           aria-pressed={current === value}
+          disabled={disabled === value}
+          title={disabled === value ? disabledTitle : undefined}
           onClick={() => onPick(value)}
         >
           {name(value)}
         </button>
       ))}
+      {children}
     </div>
   );
+}
+
+/** The picked days travel in the address only while the custom range is shown. */
+function setDays(address: URLSearchParams, days: CustomDays | null) {
+  if (days) {
+    address.set('from', days.from);
+    address.set('to', days.to);
+  } else {
+    address.delete('from');
+    address.delete('to');
+  }
 }
 
 export function AnalyticsPage() {
@@ -93,15 +122,24 @@ export function AnalyticsPage() {
   // The address wins, then the last view on this machine, then the defaults.
   const [saved] = useState(readAnalyticsUiState);
   const tab = analyticsTab(params.get('tab') ?? saved.tab ?? null);
+  const addressDays = customDays(params.get('from'), params.get('to'));
   const range: AnalyticsRange =
-    ranges.find((value) => value === params.get('range')) ?? saved.range ?? '24h';
+    params.get('range') === 'custom' && addressDays
+      ? 'custom'
+      : (ranges.find((value) => value === params.get('range')) ?? saved.range ?? '24h');
+  // The picked days outlive a switch to a preset, so Custom opens on them again.
+  const [pickedDays, setPickedDays] = useState<CustomDays | null>(saved.days ?? null);
+  const daysFrom = range === 'custom' ? (addressDays ?? pickedDays)?.from : undefined;
+  const daysTo = range === 'custom' ? (addressDays ?? pickedDays)?.to : undefined;
+  // Rebuilt only when a date changes, so effects can depend on it.
+  const days = useMemo(() => customDays(daysFrom, daysTo), [daysFrom, daysTo]);
   const bucket: AnalyticsBucket =
     buckets.find((value) => value === params.get('bucket')) ?? saved.bucket ?? 'auto';
   const urlProvider = addressProvider(params.get('provider'));
   const start = startingFilters(urlProvider, saved);
   const [anchor, setAnchor] = useState(Date.now);
   const [pages, setPages] = useState<AnalyticsQuery[]>(() => [
-    { ...rangeQuery(range, anchor, bucket, targetZone), ...start },
+    { ...rangeQuery(range, anchor, bucket, targetZone, days), ...start },
   ]);
   const query = pages[pages.length - 1];
   // The zone actually used for this range (UTC if chosen or if this range hits a part-hour offset).
@@ -112,7 +150,9 @@ export function AnalyticsPage() {
     if (
       params.get('tab') === tab &&
       params.get('range') === range &&
-      params.get('bucket') === bucket
+      params.get('bucket') === bucket &&
+      (params.get('from') ?? undefined) === days?.from &&
+      (params.get('to') ?? undefined) === days?.to
     )
       return;
     setParams(
@@ -121,22 +161,34 @@ export function AnalyticsPage() {
         next.set('tab', tab);
         next.set('range', range);
         next.set('bucket', bucket);
+        setDays(next, days);
         return next;
       },
       { replace: true }
     );
-  }, [params, setParams, tab, range, bucket]);
+  }, [params, setParams, tab, range, bucket, days]);
   useEffect(() => {
     writeAnalyticsUiState({
       tab,
       range,
+      days: days ?? pickedDays ?? undefined,
       bucket,
       provider: query.provider,
       model: query.model,
       outcome: query.outcome,
       search: query.search,
     });
-  }, [tab, range, bucket, query.provider, query.model, query.outcome, query.search]);
+  }, [
+    tab,
+    range,
+    days,
+    pickedDays,
+    bucket,
+    query.provider,
+    query.model,
+    query.outcome,
+    query.search,
+  ]);
   const [refresh, setRefresh] = useState(0);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [bucketSelected, setBucketSelected] = useState(false);
@@ -191,14 +243,15 @@ export function AnalyticsPage() {
   const next = data ? nextPageQuery(query, data.requests) : null;
   // The query was last built for this view; a new view in the address rebuilds it once.
   // A new zone preference rebuilds it too: Today, Yesterday and day buckets start at its midnight.
-  const builtFor = useRef(`${range}:${bucket}:${targetZone}`);
+  const viewKey = [range, bucket, targetZone, days?.from, days?.to].join(':');
+  const builtFor = useRef(viewKey);
   const applyView = useCallback(
-    (value: AnalyticsRange, size: AnalyticsBucket, inZone: string, at = Date.now()) => {
-      builtFor.current = `${value}:${size}:${inZone}`;
+    (inZone: string, at = Date.now()) => {
+      builtFor.current = [range, bucket, inZone, days?.from, days?.to].join(':');
       setAnchor(at);
       setBucketSelected(false);
       setSelected(null);
-      const interval = rangeQuery(value, at, size, inZone);
+      const interval = rangeQuery(range, at, bucket, inZone, days);
       setPages((current) => [
         {
           ...withoutCursor(current[current.length - 1]),
@@ -209,7 +262,7 @@ export function AnalyticsPage() {
         },
       ]);
     },
-    []
+    [range, bucket, days]
   );
   // The address owns the provider too: one that arrives in it (a link, an edited address) starts
   // a fresh view, and otherwise the address follows the filter, so a copied link opens this view.
@@ -237,7 +290,7 @@ export function AnalyticsPage() {
       setSearch('');
       setPages([
         {
-          ...rangeQuery(range, now, bucket, targetZone),
+          ...rangeQuery(range, now, bucket, targetZone, days),
           ...startingFilters(urlProvider, {}),
         },
       ]);
@@ -253,20 +306,26 @@ export function AnalyticsPage() {
         { replace: true }
       );
     }
-  }, [holding, urlProvider, query.provider, range, bucket, targetZone, setParams]);
+  }, [holding, urlProvider, query.provider, range, bucket, targetZone, days, setParams]);
   // Pills, followed links and edited addresses all change the view through the address.
   useEffect(() => {
-    if (builtFor.current !== `${range}:${bucket}:${targetZone}`)
-      applyView(range, bucket, targetZone);
-  }, [range, bucket, targetZone, applyView]);
-  const resetRange = (value: AnalyticsRange, size = bucket) => {
+    if (builtFor.current !== viewKey) applyView(targetZone);
+  }, [viewKey, targetZone, applyView]);
+  const resetRange = (value: AnalyticsRange, size = bucket, picked = days) => {
+    if (picked) setPickedDays(picked);
     // Choosing the current view again re-applies it, clearing a chart drilldown.
-    if (value === range && size === bucket) return applyView(value, size, targetZone);
+    if (
+      value === range &&
+      size === bucket &&
+      (value !== 'custom' || (picked?.from === days?.from && picked?.to === days?.to))
+    )
+      return applyView(targetZone);
     setParams(
       (previous) => {
         const next = new URLSearchParams(previous);
         next.set('range', value);
         next.set('bucket', size);
+        setDays(next, value === 'custom' ? picked : null);
         return next;
       },
       { replace: true }
@@ -274,7 +333,7 @@ export function AnalyticsPage() {
   };
   const reload = () => {
     const now = Date.now();
-    const interval = rangeQuery(range, now, bucket, targetZone);
+    const interval = rangeQuery(range, now, bucket, targetZone, days);
     setAnchor(now);
     setSelected(null);
     setBucketSelected(false);
@@ -291,17 +350,20 @@ export function AnalyticsPage() {
   };
   useHeaderRefresh(reload);
   const covered = shownWindow(query, data);
+  // The range as picked, whatever bucket a chart drilldown narrowed it to.
+  const viewWindow = rangeQuery(range, anchor, bucket, targetZone, days);
+  const hourlyFits = withinRangeLimit(viewWindow.from_ms, viewWindow.to_ms, 'hour');
   const fromZoneLabel = zoneName(zone, covered.from_ms, i18n.language);
   const toZoneLabel = zoneName(zone, covered.to_ms, i18n.language);
   // Probe local-zone eligibility and execute the toggle from the same anchor instant.
   const localCandidate =
-    utcChosen && localZone !== 'UTC' ? rangeQuery(range, anchor, bucket, localZone) : null;
+    utcChosen && localZone !== 'UTC' ? rangeQuery(range, anchor, bucket, localZone, days) : null;
   const canToggleZone =
     zone !== 'UTC' || (localCandidate !== null && localCandidate.time_zone !== 'UTC');
   const toggleZone = () => {
     const nextUtc = !utcChosen;
     setUtc(nextUtc);
-    applyView(range, bucket, preferredZone(nextUtc, localZone), anchor);
+    applyView(preferredZone(nextUtc, localZone), anchor);
   };
   return (
     <div className={styles.page}>
@@ -309,9 +371,17 @@ export function AnalyticsPage() {
         <div className={styles.headline}>
           <h1>{t('analytics.title')}</h1>
           <p className={styles.scope}>
-            {analyticsTime(covered.from_ms, i18n.language, zone)}
-            {fromZoneLabel !== toZoneLabel ? ` ${fromZoneLabel}` : ''} →{' '}
-            {analyticsTime(covered.to_ms, i18n.language, zone)} {toZoneLabel}
+            {days && !bucketSelected ? (
+              `${analyticsDays(days, i18n.language)} · ${t('analytics.custom.days', {
+                count: customDayCount(days.from, days.to) ?? 0,
+              })} · ${toZoneLabel}`
+            ) : (
+              <>
+                {analyticsTime(covered.from_ms, i18n.language, zone)}
+                {fromZoneLabel !== toZoneLabel ? ` ${fromZoneLabel}` : ''} →{' '}
+                {analyticsTime(covered.to_ms, i18n.language, zone)} {toZoneLabel}
+              </>
+            )}
             {!utcChosen && zone === 'UTC' && localZone !== 'UTC' && (
               <span> · {t('analytics.zone.fallback')}</span>
             )}
@@ -414,7 +484,9 @@ export function AnalyticsPage() {
           >
             {t('analytics.filters')}
             <span id="analytics-filter-summary">
-              {t(bucketSelected ? 'analytics.selected_bucket' : `analytics.ranges.${range}`)}
+              {days && !bucketSelected
+                ? analyticsDays(days, i18n.language)
+                : t(bucketSelected ? 'analytics.selected_bucket' : `analytics.ranges.${range}`)}
               {activeFilters > 0 && ` · ${t('analytics.filter_count', { count: activeFilters })}`}
             </span>
             <IconChevronDown size={14} aria-hidden="true" />
@@ -428,14 +500,29 @@ export function AnalyticsPage() {
               <Pills
                 label={t('analytics.range', { zone: zoneName(zone, query.to_ms, i18n.language) })}
                 values={ranges}
-                current={range}
+                current={range === 'custom' ? undefined : range}
                 onPick={(value) => resetRange(value)}
                 name={(value) => t(`analytics.ranges.${value}`)}
-              />
+              >
+                <DateRangePicker
+                  applied={days}
+                  initial={
+                    pickedDays ?? {
+                      from: dateIn(zone, viewWindow.from_ms),
+                      to: dateIn(zone, viewWindow.to_ms - 1),
+                    }
+                  }
+                  today={dateIn(zone, anchor)}
+                  zoneLabel={toZoneLabel}
+                  onApply={(picked) => resetRange('custom', bucket, picked)}
+                />
+              </Pills>
               <Pills
                 label={t('analytics.bucket')}
                 values={buckets}
-                current={bucket}
+                current={hourlyFits ? bucket : bucket === 'hour' ? 'day' : bucket}
+                disabled={hourlyFits ? undefined : 'hour'}
+                disabledTitle={t('analytics.custom.hourly_limit', { count: MAX_RANGE_DAYS.hour })}
                 onPick={(value) => resetRange(range, value)}
                 name={(value) => t(`analytics.buckets.${value}`)}
               />
@@ -453,7 +540,7 @@ export function AnalyticsPage() {
                   onClick={() => {
                     const now = Date.now();
                     setAnchor(now);
-                    setPages([rangeQuery(range, now, bucket, targetZone)]);
+                    setPages([rangeQuery(range, now, bucket, targetZone, days)]);
                     setBucketSelected(false);
                     setSearch('');
                     setSelected(null);
