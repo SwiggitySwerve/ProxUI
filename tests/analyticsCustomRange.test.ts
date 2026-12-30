@@ -41,6 +41,10 @@ describe('Custom date range', () => {
       const query = custom(from, to, 'America/New_York', bucket);
       expect(() => validateAnalyticsQuery(query)).not.toThrow();
     }
+    // Troll's clocks fall back two hours in October.
+    const troll = custom('2026-10-01', '2026-10-31', 'Antarctica/Troll', 'hour');
+    expect(troll.to_ms - troll.from_ms).toBe(746 * HOUR);
+    expect(() => validateAnalyticsQuery(troll)).not.toThrow();
     expect(custom('2026-09-30', '2026-12-30', 'UTC', 'hour').granularity).toBe('day');
     expect(custom('2026-10-15', '2026-11-14', 'America/New_York', 'hour').granularity).toBe('hour');
   });
@@ -57,7 +61,7 @@ describe('Custom date range', () => {
       validateAnalyticsQuery({
         ...query,
         granularity,
-        to_ms: query.from_ms + days * 24 * HOUR + 2 * HOUR,
+        to_ms: query.from_ms + days * 24 * HOUR + 3 * HOUR,
       });
     expect(over(31, 'hour')).toThrow('at most 31 days');
     expect(over(31, 'day')).not.toThrow();
