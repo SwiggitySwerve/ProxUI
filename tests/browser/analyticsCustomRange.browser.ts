@@ -145,3 +145,14 @@ test('days opened from a link are remembered after going back to a preset', asyn
   await page.getByRole('button', { name: /^Custom/ }).click();
   await expect(page.getByLabel('Start date')).toHaveValue('2026-10-01');
 });
+
+test('the header names the days a snapshot from before midnight covers', async ({ page, app }) => {
+  await app.login();
+  await app.loaded();
+  app.servedTo = Date.UTC(2026, 9, 28, 23, 59, 50);
+  await app.change(() =>
+    page.goto('/#/analytics?tab=overview&range=custom&bucket=auto&from=2026-10-27&to=2026-10-29')
+  );
+  await expect(page.locator('header p').first()).toContainText('2 days');
+  await expect(page.getByRole('button', { name: /^Custom/ })).toContainText('29, 2026');
+});

@@ -44,6 +44,13 @@ describe('Custom date range', () => {
     expect(custom('2026-09-30', '2026-12-30', 'UTC', 'hour').granularity).toBe('day');
     expect(custom('2026-10-15', '2026-11-14', 'America/New_York', 'hour').granularity).toBe('hour');
   });
+  test('32 chosen days are daily from the first minute of the last one', () => {
+    for (const minutes of [30, 61]) {
+      const at = Date.UTC(2026, 11, 30, 0, minutes);
+      const days = { from: '2026-11-29', to: '2026-12-30' };
+      expect(rangeQuery('custom', at, 'hour', 'UTC', days).granularity).toBe('day');
+    }
+  });
   test('the server still bounds hourly ranges to 31 days and daily ones to 92', () => {
     const query = custom('2026-11-03', '2026-11-30');
     const over = (days: number, granularity: string) => () =>

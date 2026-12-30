@@ -1,5 +1,5 @@
 import type { AnalyticsQuery, AnalyticsResponse } from '@/domain/analytics/types';
-import { MAX_RANGE_DAYS, withinRangeLimit } from '@/domain/analytics/rangeLimits';
+import { MAX_RANGE_DAYS } from '@/domain/analytics/rangeLimits';
 import {
   canonicalTimeZone,
   dateStart,
@@ -62,6 +62,10 @@ export function customDays(from: unknown, to: unknown): CustomDays | null {
     ? { from: from as string, to: to as string }
     : null;
 }
+/** Counted in calendar days, so the same dates never change bucket size as today fills up. */
+export function hourlyFits(days?: CustomDays | null): boolean {
+  return !days || (customDayCount(days.from, days.to) ?? 0) <= MAX_RANGE_DAYS.hour;
+}
 export function rangeQuery(
   range: AnalyticsRange,
   now: number,
@@ -97,7 +101,7 @@ export function rangeQuery(
     time_zone: effective,
     granularity:
       // Long custom ranges only come in days.
-      !withinRangeLimit(from, to, 'hour')
+      range === 'custom' && !hourlyFits(days)
         ? 'day'
         : bucket !== 'auto'
           ? bucket

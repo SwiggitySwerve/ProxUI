@@ -20,6 +20,7 @@ import {
   buckets,
   customDayCount,
   customDays,
+  hourlyFits,
   nextPageQuery,
   rangeQuery,
   ranges,
@@ -33,7 +34,7 @@ import {
   startingFilters,
 } from './queryState';
 import { dateIn } from '@/domain/analytics/timeZone';
-import { MAX_RANGE_DAYS, withinRangeLimit } from '@/domain/analytics/rangeLimits';
+import { MAX_RANGE_DAYS } from '@/domain/analytics/rangeLimits';
 import { DateRangePicker } from './DateRangePicker';
 import { AnalyticsViews } from './AnalyticsViews';
 import { ModelRates } from './ModelRates';
@@ -347,7 +348,11 @@ export function AnalyticsPage() {
     from: dateIn(viewWindow.time_zone, viewWindow.from_ms),
     to: dateIn(viewWindow.time_zone, viewWindow.to_ms - 1),
   };
-  const hourlyFits = withinRangeLimit(viewWindow.from_ms, viewWindow.to_ms, 'hour');
+  // The header names what the answer covers: a served snapshot can end before the page's clock.
+  const coveredDays: CustomDays | null = days && {
+    from: dateIn(zone, covered.from_ms),
+    to: dateIn(zone, covered.to_ms - 1),
+  };
   const fromZoneLabel = zoneName(zone, covered.from_ms, i18n.language);
   const toZoneLabel = zoneName(zone, covered.to_ms, i18n.language);
   // Probe local-zone eligibility and execute the toggle from the same anchor instant.
@@ -366,9 +371,9 @@ export function AnalyticsPage() {
         <div className={styles.headline}>
           <h1>{t('analytics.title')}</h1>
           <p className={styles.scope}>
-            {shownDays && !bucketSelected ? (
-              `${analyticsDays(shownDays, i18n.language)} · ${t('analytics.custom.days', {
-                count: customDayCount(shownDays.from, shownDays.to) ?? 0,
+            {coveredDays && !bucketSelected ? (
+              `${analyticsDays(coveredDays, i18n.language)} · ${t('analytics.custom.days', {
+                count: customDayCount(coveredDays.from, coveredDays.to) ?? 0,
               })} · ${toZoneLabel}`
             ) : (
               <>
@@ -515,8 +520,8 @@ export function AnalyticsPage() {
               <Pills
                 label={t('analytics.bucket')}
                 values={buckets}
-                current={hourlyFits ? bucket : bucket === 'hour' ? 'day' : bucket}
-                disabled={hourlyFits ? undefined : 'hour'}
+                current={hourlyFits(days) ? bucket : bucket === 'hour' ? 'day' : bucket}
+                disabled={hourlyFits(days) ? undefined : 'hour'}
                 disabledTitle={t('analytics.custom.hourly_limit', { count: MAX_RANGE_DAYS.hour })}
                 onPick={(value) => resetRange(range, value)}
                 name={(value) => t(`analytics.buckets.${value}`)}
