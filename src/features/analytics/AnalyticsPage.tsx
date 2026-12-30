@@ -133,6 +133,7 @@ export function AnalyticsPage() {
   const daysTo = range === 'custom' ? (addressDays ?? pickedDays)?.to : undefined;
   // Rebuilt only when a date changes, so effects can depend on it.
   const days = useMemo(() => customDays(daysFrom, daysTo), [daysFrom, daysTo]);
+  if (days && days !== pickedDays) setPickedDays(days);
   const bucket: AnalyticsBucket =
     buckets.find((value) => value === params.get('bucket')) ?? saved.bucket ?? 'auto';
   const urlProvider = addressProvider(params.get('provider'));
@@ -171,24 +172,14 @@ export function AnalyticsPage() {
     writeAnalyticsUiState({
       tab,
       range,
-      days: days ?? pickedDays ?? undefined,
+      days: pickedDays ?? undefined,
       bucket,
       provider: query.provider,
       model: query.model,
       outcome: query.outcome,
       search: query.search,
     });
-  }, [
-    tab,
-    range,
-    days,
-    pickedDays,
-    bucket,
-    query.provider,
-    query.model,
-    query.outcome,
-    query.search,
-  ]);
+  }, [tab, range, pickedDays, bucket, query.provider, query.model, query.outcome, query.search]);
   const [refresh, setRefresh] = useState(0);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [bucketSelected, setBucketSelected] = useState(false);
@@ -312,7 +303,6 @@ export function AnalyticsPage() {
     if (builtFor.current !== viewKey) applyView(targetZone);
   }, [viewKey, targetZone, applyView]);
   const resetRange = (value: AnalyticsRange, size = bucket, picked = days) => {
-    if (picked) setPickedDays(picked);
     // Choosing the current view again re-applies it, clearing a chart drilldown.
     if (
       value === range &&
@@ -352,6 +342,11 @@ export function AnalyticsPage() {
   const covered = shownWindow(query, data);
   // The range as picked, whatever bucket a chart drilldown narrowed it to.
   const viewWindow = rangeQuery(range, anchor, bucket, targetZone, days);
+  // The days the data covers: a picked day can still be ahead after a zone switch.
+  const shownDays: CustomDays | null = days && {
+    from: dateIn(viewWindow.time_zone, viewWindow.from_ms),
+    to: dateIn(viewWindow.time_zone, viewWindow.to_ms - 1),
+  };
   const hourlyFits = withinRangeLimit(viewWindow.from_ms, viewWindow.to_ms, 'hour');
   const fromZoneLabel = zoneName(zone, covered.from_ms, i18n.language);
   const toZoneLabel = zoneName(zone, covered.to_ms, i18n.language);
@@ -371,9 +366,9 @@ export function AnalyticsPage() {
         <div className={styles.headline}>
           <h1>{t('analytics.title')}</h1>
           <p className={styles.scope}>
-            {days && !bucketSelected ? (
-              `${analyticsDays(days, i18n.language)} · ${t('analytics.custom.days', {
-                count: customDayCount(days.from, days.to) ?? 0,
+            {shownDays && !bucketSelected ? (
+              `${analyticsDays(shownDays, i18n.language)} · ${t('analytics.custom.days', {
+                count: customDayCount(shownDays.from, shownDays.to) ?? 0,
               })} · ${toZoneLabel}`
             ) : (
               <>
@@ -484,8 +479,8 @@ export function AnalyticsPage() {
           >
             {t('analytics.filters')}
             <span id="analytics-filter-summary">
-              {days && !bucketSelected
-                ? analyticsDays(days, i18n.language)
+              {shownDays && !bucketSelected
+                ? analyticsDays(shownDays, i18n.language)
                 : t(bucketSelected ? 'analytics.selected_bucket' : `analytics.ranges.${range}`)}
               {activeFilters > 0 && ` · ${t('analytics.filter_count', { count: activeFilters })}`}
             </span>
@@ -505,7 +500,7 @@ export function AnalyticsPage() {
                 name={(value) => t(`analytics.ranges.${value}`)}
               >
                 <DateRangePicker
-                  applied={days}
+                  applied={shownDays}
                   initial={
                     pickedDays ?? {
                       from: dateIn(zone, viewWindow.from_ms),

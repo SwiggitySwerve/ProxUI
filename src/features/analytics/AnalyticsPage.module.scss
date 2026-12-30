@@ -10,7 +10,9 @@
   --analytics-cache-write: #b0852c;
   --analytics-reasoning: #9b7ff5;
   --analytics-cost: #22c7a9;
-  --analytics-p95: #9b7ff5;
+  --analytics-priced: #608090;
+  --analytics-unpriced: #a07080;
+  --analytics-p95: #c050f0;
   --analytics-average: #e08a5a;
   --analytics-ttft: #ec9fd8;
   // Charts and cards size against the page's own width, not the viewport.
@@ -1319,6 +1321,11 @@
 // Medium pages: Clear and Refresh keep their names for assistive tech and tooltips but show
 // icons only, so they stay on the preset row. Phones give them a full row with labels.
 @container (min-width: 601px) and (max-width: 1000px) {
+  // Custom is far right here, so its panel opens leftward.
+  .customPanel {
+    right: 0;
+    left: auto;
+  }
   .actionLabel {
     position: absolute;
     width: 1px;

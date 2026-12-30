@@ -49,6 +49,11 @@ export function DateRangePicker({
     <div
       ref={root}
       className={styles.customRange}
+      onBlur={(event) => {
+        // Tabbing on closes the panel; the browser's own calendar reports no target and keeps it.
+        const next = event.relatedTarget;
+        if (next && !event.currentTarget.contains(next)) setDraft(null);
+      }}
       onKeyDown={(event) => {
         if (open && event.key === 'Escape') {
           event.stopPropagation();

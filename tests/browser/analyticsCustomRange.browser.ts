@@ -1,4 +1,4 @@
-import { test, expect } from './analyticsHarness';
+import { AnalyticsHarness, test, expect } from './analyticsHarness';
 
 const DAY = 86_400_000;
 
@@ -63,7 +63,7 @@ test('a custom start and end date drives the data, the address and a reload', as
   }
 });
 
-for (const width of [1440, 390])
+for (const width of [1440, 920, 390])
   test(`the date panel stays on screen and lanes line up at ${width}px`, async ({ page, app }) => {
     await page.setViewportSize({ width, height: 900 });
     app.scenario = 'large';
@@ -78,7 +78,14 @@ for (const width of [1440, 390])
     expect(box.x + box.width).toBeLessThanOrEqual(width);
     if (process.env.SHOTS)
       await page.screenshot({ path: `${process.env.SHOTS}/open-${width}.png` });
-    await page.keyboard.press('Escape');
+    // Nothing between the panel and the page clips it, on either side.
+    const toolbar = (await page.locator('[class*=toolbar]').boundingBox())!;
+    expect(box.x).toBeGreaterThanOrEqual(toolbar.x);
+    expect(box.x + box.width).toBeLessThanOrEqual(toolbar.x + toolbar.width);
+    // Tabbing past Apply closes the panel and moves on.
+    await page.getByRole('dialog').getByRole('button', { name: 'Apply' }).focus();
+    await page.keyboard.press('Tab');
+    await expect(page.getByRole('dialog')).toBeHidden();
     const plots = page.locator('[class*=trendSvg]');
     await expect(plots).toHaveCount(3);
     const boxes = await plots.evaluateAll((all) =>
@@ -105,3 +112,36 @@ for (const width of [1440, 390])
       }
     }
   });
+
+test('after a zone switch the header names the days the data covers', async ({ browser }) => {
+  const context = await browser.newContext({ timezoneId: 'Asia/Tokyo', locale: 'en-US' });
+  const page = await context.newPage();
+  const app = new AnalyticsHarness(page);
+  await app.install();
+  // 16:00 UTC on 28 October is already the 29th in Tokyo.
+  await page.clock.setFixedTime(new Date('2026-10-28T16:00:00Z'));
+  await app.login();
+  await app.loaded();
+  await app.change(() =>
+    page.goto('/#/analytics?tab=overview&range=custom&bucket=auto&from=2026-10-29&to=2026-10-29')
+  );
+  await expect(page.locator('header p').first()).toContainText('Oct 29, 2026');
+  await app.change(() => page.getByRole('button', { name: 'Use UTC' }).click());
+  expect(app.queries.at(-1)!.from_ms).toBe(Date.UTC(2026, 9, 28));
+  await expect(page.locator('header p').first()).toContainText('Oct 28, 2026');
+  await context.close();
+});
+
+test('days opened from a link are remembered after going back to a preset', async ({
+  page,
+  app,
+}) => {
+  await app.login();
+  await app.loaded();
+  await app.change(() =>
+    page.goto('/#/analytics?tab=overview&range=custom&bucket=auto&from=2026-10-01&to=2026-10-05')
+  );
+  await app.change(() => page.goBack());
+  await page.getByRole('button', { name: /^Custom/ }).click();
+  await expect(page.getByLabel('Start date')).toHaveValue('2026-10-01');
+});

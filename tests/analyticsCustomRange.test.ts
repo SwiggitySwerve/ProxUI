@@ -73,26 +73,13 @@ describe('Custom date range', () => {
     expect(label).toContain('30, 2026');
     expect(label).not.toContain('Dec');
   });
-  test('every charted metric has its own ink', () => {
+  test('every metric has its own colour', () => {
     const views = readFileSync('src/features/analytics/AnalyticsViews.tsx', 'utf8');
     const scss = readFileSync('src/features/analytics/AnalyticsPage.module.scss', 'utf8');
-    const ink = (metric: string) => {
-      const name = views.match(new RegExp(`${metric}: 'var\\((--analytics-[a-z0-9-]+)\\)'`))![1];
-      return scss.match(new RegExp(`${name}: (#[0-9a-f]{6});`))![1];
-    };
-    for (const chart of [
-      ['calls', 'total_tokens', 'cost'],
-      ['total_tokens', 'output_tokens', 'cache_read_tokens'],
-      ['p95_latency_ms', 'average_latency_ms', 'p95_ttft_ms'],
-      [
-        'input_tokens',
-        'uncached_input_tokens',
-        'output_tokens',
-        'cache_read_tokens',
-        'cache_creation_tokens',
-        'reasoning_tokens',
-      ],
-    ])
-      expect(new Set(chart.map(ink)).size).toBe(chart.length);
+    const inks = [...views.matchAll(/^ {2}\w+: 'var\((--analytics-[a-z0-9-]+)\)',$/gm)].map(
+      ([, name]) => scss.match(new RegExp(`${name}: (#[0-9a-f]{6});`))![1]
+    );
+    expect(inks).toHaveLength(14);
+    expect(new Set(inks).size).toBe(14);
   });
 });
