@@ -36,6 +36,8 @@ export class AnalyticsHarness {
   credentials: Array<Record<string, unknown>> = [];
   /** Answer analytics as a complete retained ledger (the Dashboard only uses those). */
   rawComplete = false;
+  /** End of the served snapshot, when it is older than the query asks for. */
+  servedTo: number | null = null;
   /** Pages that use the source registry (Dashboard) need discovery the validator accepts. */
   validDiscovery = false;
   constructor(readonly page: Page) {}
@@ -61,6 +63,7 @@ export class AnalyticsHarness {
         // Capture the response at dispatch, so delayed responses exercise real stale-data guards.
         const response = analyticsScenario(this.scenario, query);
         if (this.rawComplete) response.coverage.raw_complete = true;
+        if (this.servedTo !== null) response.to_ms = this.servedTo;
         const status = this.status;
         if (this.hold) await new Promise<void>((resolve) => this.pending.push(resolve));
         if (status !== 200) return reply({ error: 'Synthetic analytics failure' }, status);

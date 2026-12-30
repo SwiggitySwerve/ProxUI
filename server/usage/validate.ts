@@ -4,6 +4,7 @@ import {
   isKnownTimeZone,
   wholeHourZone,
 } from '../../src/domain/analytics/timeZone';
+import { MAX_RANGE_DAYS, withinRangeLimit } from '../../src/domain/analytics/rangeLimits';
 import type { AnalyticsQuery, RegisteredAnalyticsModel } from '../../src/domain/analytics/types';
 
 export interface UsageAnalyticsQuery extends AnalyticsQuery {
@@ -58,12 +59,15 @@ export function validateAnalyticsQuery(input: unknown): UsageAnalyticsQuery {
     !integer(q.to_ms) ||
     q.from_ms <= 0 ||
     q.to_ms <= q.from_ms ||
-    q.to_ms - q.from_ms > 31 * 86400000 ||
     q.to_ms > 253402300799999
   )
-    invalid('range must be positive and at most 31 days');
+    invalid('range must be positive');
   if (q.granularity !== 'hour' && q.granularity !== 'day')
     invalid('granularity must be hour or day');
+  if (!withinRangeLimit(q.from_ms, q.to_ms, q.granularity))
+    invalid(
+      `range must be at most ${MAX_RANGE_DAYS[q.granularity]} days in ${q.granularity} buckets`
+    );
   if (q.outcome !== 'all' && q.outcome !== 'success' && q.outcome !== 'failed')
     invalid('outcome must be all, success or failed');
   // Hours stay UTC hours, so only zones whose offset is a whole number of hours over the range

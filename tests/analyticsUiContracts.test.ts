@@ -153,7 +153,7 @@ describe('Analytics query and transport contracts', () => {
     const source = read('src/features/analytics/AnalyticsPage.tsx');
     const reload = source.slice(source.indexOf('const reload ='), source.indexOf('return <'));
     expect(reload).toContain('Date.now()');
-    expect(reload).toContain('rangeQuery(range, now, bucket, targetZone)');
+    expect(reload).toContain('rangeQuery(range, now, bucket, targetZone, days)');
     expect(reload).toContain('withoutCursor(query)');
     expect(reload).toContain('to_ms: interval.to_ms');
     expect(reload).toContain('setPages([');
@@ -543,7 +543,7 @@ describe('Analytics SSR presentation', () => {
     expect(render(7.5)).toContain('>$6<');
     expect(render(0.0009)).toContain('$0.00075');
   });
-  test('a small axis keeps its tick precision beside a compact one', () => {
+  test('series of different sizes each get a lane, with its own axis and one control per time', () => {
     const markup = renderToStaticMarkup(
       createElement(TrendChart, {
         title: 'Usage',
@@ -557,9 +557,11 @@ describe('Analytics SSR presentation', () => {
         interval: 3_600_000,
       })
     );
-    expect(markup).toContain('0.25');
-    expect(markup).toContain('0.75');
-    expect(markup).toContain('10K');
+    expect(markup).toContain('data-lanes="true"');
+    expect(markup).toContain('<span>1</span><span>0.5</span><span>0</span>');
+    expect(markup).toContain('<span>10K</span><span>5K</span><span>0</span>');
+    expect(markup).toContain('Peak 9.5K');
+    expect(markup.match(/<rect/g)).toHaveLength(1);
   });
   test('narrow daily axes thin their labels; hourly axes keep the date change', () => {
     const day = 86_400_000;

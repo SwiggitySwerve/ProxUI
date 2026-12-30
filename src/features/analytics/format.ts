@@ -1,5 +1,6 @@
 import i18n from '@/i18n';
 import { zoneName } from './displayZone';
+import type { CustomDays } from './queryState';
 
 /** Presentation only: quantities and prices are supplied by the accounting owner. */
 export function analyticsNumber(
@@ -47,6 +48,17 @@ export function analyticsCompact(
     maximumFractionDigits: 1,
     ...(currency ? { style: 'currency', currency: 'USD' } : {}),
   }).format(value);
+}
+
+/** Picked calendar days, both included: "Nov 3 – 30, 2026". */
+export function analyticsDays({ from, to }: CustomDays, locale: string) {
+  // The dates are already calendar days, so they are formatted without shifting zones.
+  return new Intl.DateTimeFormat(locale, {
+    timeZone: 'UTC',
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+  }).formatRange(Date.parse(from), Date.parse(to));
 }
 
 /** Date and time in the page's zone (UTC unless given). */

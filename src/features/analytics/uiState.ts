@@ -2,16 +2,20 @@ import type { AnalyticsQuery } from '@/domain/analytics/types';
 import {
   analyticsTabs,
   buckets,
+  customDays,
   ranges,
   type AnalyticsBucket,
   type AnalyticsRange,
   type AnalyticsTab,
+  type CustomDays,
 } from './queryState';
 
 /** The last Analytics view, restored on reload and in a new browser window on this machine. */
 export type AnalyticsUiState = {
   tab: AnalyticsTab;
   range: AnalyticsRange;
+  /** The picked days, kept while a preset is shown so Custom opens on them again. */
+  days?: CustomDays;
   bucket: AnalyticsBucket;
   provider?: string;
   model?: string;
@@ -37,9 +41,12 @@ export function parseAnalyticsUiState(raw: string | null): Partial<AnalyticsUiSt
   }
   if (!value || typeof value !== 'object') return {};
   const saved = value as Record<string, unknown>;
+  const picked = saved.days as Partial<CustomDays> | null | undefined;
+  const days = customDays(picked?.from, picked?.to) ?? undefined;
   return {
     tab: oneOf(analyticsTabs, saved.tab),
-    range: oneOf(ranges, saved.range),
+    range: saved.range === 'custom' && days ? 'custom' : oneOf(ranges, saved.range),
+    days,
     bucket: oneOf(buckets, saved.bucket),
     provider: text(saved.provider),
     model: text(saved.model),

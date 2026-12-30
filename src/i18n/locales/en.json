@@ -3100,8 +3100,7 @@
     "trend_help": "Lines share the time axis. Each time bucket is a control; activate one to open its events.",
     "trend_hint": "Hover or focus a time to compare values; activate it to open matching events.",
     "trend_reference_hint": "Hover a time to compare values.",
-    "trend_own_scale": "Lines use separate scales; read each against the axis marked with its colour and line style. Gaps are unmeasured periods.",
-    "trend_own_scale_narrow": "Lines use separate scales; each range is in the legend. Gaps are unmeasured periods.",
+    "trend_own_scale": "Each lane has its own scale. Gaps are unmeasured periods.",
     "empty_title": "No retained events",
     "empty_unfiltered": "Nothing was retained in this time range. Choose a longer range to look further back.",
     "trend_gaps": "Gaps are unmeasured periods.",
@@ -3122,7 +3121,8 @@
       "today": "Today",
       "yesterday": "Yesterday",
       "7d": "Last 7 days",
-      "30d": "Last 30 days"
+      "30d": "Last 30 days",
+      "custom": "Custom"
     },
     "bucket": "Bucket size",
     "buckets": {
@@ -3362,7 +3362,18 @@
       "first_response_ms": "First response offset · ms",
       "first_content_ms": "First content offset · ms",
       "recorded_ms": "Recorded offset · ms"
-    }
+    },
+    "custom": {
+      "title": "Custom date range",
+      "from": "Start date",
+      "to": "End date",
+      "days_one": "{{count}} day",
+      "days_other": "{{count}} days",
+      "invalid": "Pick a start date on or before the end date.",
+      "too_long": "Pick at most {{count}} days.",
+      "hourly_limit": "Hourly buckets cover up to {{count}} days"
+    },
+    "trend_peak": "Peak {{value}} · {{time}}"
   },
   "account_details": {
     "reset_account_off": "The account is off; enable it to use a reset.",

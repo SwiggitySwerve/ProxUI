@@ -1,10 +1,20 @@
 .page {
-  // Metric inks for charts: distinct from provider, status and warning colours.
-  --analytics-requests: var(--primary-color);
-  --analytics-tokens: #a99cff;
-  --analytics-cost: #67d4e0;
-  // A mid grey: clearly apart from request white, still readable as small axis text.
-  --analytics-duration: #9a9a9a;
+  // One ink per metric, chosen for normal and colour-blind separation on the panel surface; no
+  // provider, success, warning or error colour among them.
+  --analytics-requests: #4db8f0;
+  --analytics-tokens: #e2e8f0;
+  --analytics-input: #3f7fe8;
+  --analytics-uncached: #7cc4e0;
+  --analytics-output: #f284d4;
+  --analytics-cache-read: #b4d13a;
+  --analytics-cache-write: #b0852c;
+  --analytics-reasoning: #9b7ff5;
+  --analytics-cost: #22c7a9;
+  --analytics-priced: #608090;
+  --analytics-unpriced: #a07080;
+  --analytics-p95: #c050f0;
+  --analytics-average: #e08a5a;
+  --analytics-ttft: #ec9fd8;
   // Charts and cards size against the page's own width, not the viewport.
   container-type: inline-size;
   min-width: 0;
@@ -128,9 +138,13 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  button:hover {
+  button:hover:not(:disabled) {
     background: var(--bg-hover);
     color: var(--text-primary);
+  }
+  button:disabled {
+    color: var(--text-quaternary);
+    cursor: not-allowed;
   }
   // Same weight as the rest, so the selected pill never changes width.
   button:is([aria-pressed='true'], [aria-selected='true']) {
@@ -150,6 +164,55 @@
     padding: 0 14px;
     font-size: 13px;
   }
+}
+// The Custom pill's panel hangs from it, over the page.
+.customRange {
+  position: relative;
+  > button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+  }
+}
+.customPanel {
+  position: absolute;
+  z-index: 20;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 330px;
+  padding: 14px;
+  border: 1px solid var(--border-hover);
+  border-radius: var(--radius-md);
+  background: var(--floating-surface);
+  box-shadow: var(--floating-shadow);
+  p {
+    margin: 10px 0 12px;
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+  p[data-invalid='true'] {
+    color: var(--failure-badge-text);
+  }
+}
+.customFields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  label {
+    display: grid;
+    gap: 4px;
+    color: var(--text-secondary);
+    font-size: 11px;
+  }
+  input {
+    color-scheme: dark;
+  }
+}
+.customActions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
 }
 // Bucket note, Clear and Refresh travel together at the row's end and never split.
 .actions {
@@ -310,6 +373,10 @@
   grid-template-rows: subgrid;
   align-content: start;
   gap: 4px;
+  &[data-tone='metric'] {
+    border-top: 2px solid var(--metric-color);
+    padding-top: 9px;
+  }
 }
 // The sparkline sits beside the value when the card has room, and wraps beneath it when not.
 .metricValue {
@@ -427,9 +494,6 @@
     margin: 0;
   }
 }
-.narrowOnly {
-  display: none;
-}
 .legend {
   display: flex;
   flex-wrap: wrap;
@@ -456,71 +520,86 @@
     stroke-linecap: round;
   }
 }
-.trendPlot[data-empty='true'],
-.page .trendPlot[data-empty='true'] {
-  grid-template-rows: 120px auto;
-}
 .trendPlot {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
   // Taller on wide pages so the lines keep their shape, but never taller than the window
   // leaves room for above the chart.
-  grid-template-rows: clamp(240px, min(22cqw, 100dvh - 560px), 640px) auto;
+  --plot: clamp(240px, min(22cqw, 100dvh - 560px), 640px);
+  --lane-gap: 10px;
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  grid-template-rows: var(--plot) auto;
   column-gap: 10px;
   margin-top: 16px;
-  &[data-axes='2'] {
-    grid-template-columns: auto minmax(0, 1fr) auto;
+  &[data-empty='true'] {
+    --plot: 120px;
   }
-  &[data-axes='3'] {
-    grid-template-columns: auto minmax(0, 1fr) auto auto;
+  // A lane per series: its name, its own axis, its line. Lanes share the plot's height.
+  &[data-lanes='true'] {
+    grid-template-columns: minmax(110px, max-content) auto minmax(0, 1fr);
+    // 48px is the least three axis labels need.
+    grid-template-rows:
+      repeat(
+        var(--lanes),
+        max(48px, calc((var(--plot) - (var(--lanes) - 1) * var(--lane-gap)) / var(--lanes)))
+      )
+      auto;
+    row-gap: var(--lane-gap);
+    .trendTime {
+      margin-top: 0;
+    }
+  }
+}
+.laneHead {
+  grid-column: 1;
+  grid-row: calc(var(--lane) + 1);
+  align-self: center;
+  max-width: 180px;
+  padding-left: 10px;
+  border-left: 3px solid var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  small {
+    display: block;
+    margin-top: 2px;
+    color: var(--text-secondary);
+    font-size: 11px;
+    font-weight: 400;
   }
 }
 .trendAxis {
-  position: relative;
-  grid-row: 1;
+  grid-column: -3;
+  grid-row: calc(var(--lane) + 1);
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  // One gutter width for every chart, so a given time sits at the same x on each.
+  min-width: 44px;
   padding: 2px 0;
   color: var(--text-secondary);
   font-size: 11px;
   line-height: 16px;
   font-variant-numeric: tabular-nums;
+  text-align: right;
   white-space: nowrap;
-  &[data-side='left'] {
-    grid-column: 1;
-    // One gutter width for every chart, so a given time sits at the same x on each.
-    min-width: 44px;
-    text-align: right;
-  }
 }
-.axisKey {
-  display: inline-block;
-  width: 18px;
-  height: 8px;
-  margin-right: 5px;
-  vertical-align: middle;
-  line {
-    stroke-width: 2.5;
-    stroke-linecap: round;
-  }
-}
-.trendSvg {
-  grid-column: 2;
-  grid-row: 1;
+.trendSvg,
+.trendHits {
+  grid-column: -2;
+  grid-row: calc(var(--lane) + 1);
   display: block;
   width: 100%;
   height: 100%;
   overflow: visible;
+}
+.trendHits {
+  grid-row: 1 / -2;
 }
 .trendLine {
   fill: none;
   stroke-width: 2;
   stroke-linejoin: round;
   stroke-linecap: round;
-}
-.trendArea {
-  opacity: 0.1;
 }
 .trendPoint {
   stroke-width: 6;
@@ -542,8 +621,8 @@
   }
 }
 .trendNoValues {
-  grid-column: 2;
-  grid-row: 1;
+  grid-column: -2;
+  grid-row: 1 / -2;
   align-self: center;
   justify-self: center;
   margin: 0;
@@ -554,8 +633,8 @@
   pointer-events: none;
 }
 .trendTime {
-  grid-column: 2;
-  grid-row: 2;
+  grid-column: -2;
+  grid-row: -2;
   position: relative;
   height: 18px;
   margin-top: 8px;
@@ -1061,19 +1140,32 @@
   .metric strong {
     font-size: 19px;
   }
-  .trendPlot,
-  .trendPlot[data-axes='2'],
-  .trendPlot[data-axes='3'] {
-    grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: 260px auto;
+  .trendPlot {
+    --plot: 260px;
+    // Phones: each lane's name sits on a line above it, so the plot keeps the full width.
+    &[data-lanes='true'] {
+      grid-template-columns: auto minmax(0, 1fr);
+      grid-template-rows: repeat(var(--lanes), auto 88px) auto;
+      row-gap: 6px;
+      .laneHead {
+        display: flex;
+        align-items: baseline;
+        gap: 8px;
+        grid-column: 1 / -1;
+        grid-row: calc(var(--lane) * 2 + 1);
+        max-width: none;
+        small {
+          margin: 0;
+        }
+      }
+      .trendAxis,
+      .trendSvg {
+        grid-row: calc(var(--lane) * 2 + 2);
+      }
+    }
   }
-  .trendAxis[data-side='right'],
-  .trendTime span[data-minor='true'],
-  .wideOnly {
+  .trendTime span[data-minor='true'] {
     display: none;
-  }
-  .narrowOnly {
-    display: inline;
   }
   // Three cards: the lead spans the row and two pair beneath; Performance stacks, as its
   // TTFT label is too long for a half card.
@@ -1194,7 +1286,7 @@
   .trendCharts[data-view='performance'] {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     .trendPlot:not([data-empty='true']) {
-      grid-template-rows: clamp(240px, 16cqw, 420px) auto;
+      --plot: clamp(240px, 16cqw, 420px);
     }
   }
 }
@@ -1229,6 +1321,11 @@
 // Medium pages: Clear and Refresh keep their names for assistive tech and tooltips but show
 // icons only, so they stay on the preset row. Phones give them a full row with labels.
 @container (min-width: 601px) and (max-width: 1000px) {
+  // Custom is far right here, so its panel opens leftward.
+  .customPanel {
+    right: 0;
+    left: auto;
+  }
   .actionLabel {
     position: absolute;
     width: 1px;
@@ -1275,6 +1372,16 @@
   }
   .actions {
     flex-wrap: wrap;
+    width: 100%;
+  }
+  // Custom takes the pills' last row, and its panel the width of the group.
+  .customRange {
+    grid-column: 1 / -1;
+    > button {
+      width: 100%;
+    }
+  }
+  .customPanel {
     width: 100%;
   }
 }
@@ -1326,7 +1433,8 @@
     padding: 10px;
   }
   .trendPlot:not([data-empty='true']) {
-    grid-template-rows: clamp(160px, calc(100dvh - 600px), 180px) auto;
+    --plot: clamp(160px, calc(100dvh - 600px), 180px);
+    --lane-gap: 8px;
     margin-top: 12px;
   }
 }

@@ -3106,8 +3106,7 @@
     "trend_help": "Các đường dùng chung trục thời gian. Mỗi khoảng thời gian là một nút; kích hoạt để mở sự kiện.",
     "trend_hint": "Di chuột hoặc chọn một thời điểm để so sánh; kích hoạt để mở sự kiện tương ứng.",
     "trend_reference_hint": "Di chuột vào một thời điểm để so sánh giá trị.",
-    "trend_own_scale": "Các đường dùng thang riêng; đọc mỗi đường theo trục có cùng màu và kiểu nét. Khoảng trống là thời gian chưa đo.",
-    "trend_own_scale_narrow": "Các đường dùng thang riêng; phạm vi nằm trong chú giải. Khoảng trống là thời gian chưa đo.",
+    "trend_own_scale": "Mỗi làn có thang riêng. Khoảng trống là thời gian chưa đo.",
     "empty_title": "Không có sự kiện được lưu",
     "empty_unfiltered": "Không có gì được lưu trong khoảng thời gian này. Hãy chọn khoảng dài hơn để xem xa hơn.",
     "trend_gaps": "Khoảng trống là thời gian chưa đo.",
@@ -3128,7 +3127,8 @@
       "today": "Hôm nay",
       "yesterday": "Hôm qua",
       "7d": "7 ngày qua",
-      "30d": "30 ngày qua"
+      "30d": "30 ngày qua",
+      "custom": "Tùy chỉnh"
     },
     "bucket": "Kích thước nhóm",
     "buckets": {
@@ -3368,7 +3368,18 @@
       "first_response_ms": "Độ lệch phản hồi đầu · ms",
       "first_content_ms": "Độ lệch nội dung đầu · ms",
       "recorded_ms": "Độ lệch ghi nhận · ms"
-    }
+    },
+    "custom": {
+      "title": "Khoảng ngày tùy chỉnh",
+      "from": "Ngày bắt đầu",
+      "to": "Ngày kết thúc",
+      "days_one": "{{count}} ngày",
+      "days_other": "{{count}} ngày",
+      "invalid": "Ngày bắt đầu không được sau ngày kết thúc.",
+      "too_long": "Chọn tối đa {{count}} ngày.",
+      "hourly_limit": "Nhóm theo giờ hỗ trợ tối đa {{count}} ngày"
+    },
+    "trend_peak": "Đỉnh {{value}} · {{time}}"
   },
   "account_details": {
     "reset_account_off": "Tài khoản đang tắt; hãy bật để dùng lượt đặt lại.",
