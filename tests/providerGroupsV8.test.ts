@@ -4,6 +4,9 @@ import { providersApi, type ProviderFamily } from '../src/services/api/providers
 import { normalizeConfigResponse, normalizeProviderGroups } from '../src/services/api/transformers';
 import type { ProviderKeyConfig, OpenAIProviderConfig } from '../src/types';
 import { useAuthStore } from '../src/stores/useAuthStore';
+import { mockConditionalProviderWrites } from './helpers/conditionalProviderWrites';
+
+mockConditionalProviderWrites();
 
 const originalGet = apiClient.get;
 const originalPut = apiClient.put;

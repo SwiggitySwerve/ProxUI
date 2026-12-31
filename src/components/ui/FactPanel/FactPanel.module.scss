@@ -135,7 +135,7 @@
     text-overflow: ellipsis;
   }
   &[data-tone='overdue'] dd:not(.detail) {
-    color: var(--critical-color);
+    color: var(--danger-color);
   }
 }
 // Section-qualified so a host's paragraph reset can't remove the gap before the facts.

@@ -39,6 +39,7 @@ import type {
   SponsorProtocol,
   SponsorProviderBrand,
   SponsorProviderRaw,
+  ProviderGroup,
 } from './types';
 
 export interface SponsorProtocolUrls {
@@ -129,10 +130,15 @@ const SPONSOR_DEFINITIONS: Record<SponsorProviderBrand, SponsorProviderDefinitio
 };
 
 export const isMultiProtocolSponsorBrand = (brand: ProviderBrand): brand is SponsorProviderBrand =>
-  brand === 'apikeyFun' ||
-  brand === 'fennoAI' ||
-  brand === 'qiniuCloud' ||
-  brand === 'kimi';
+  brand === 'apikeyFun' || brand === 'fennoAI' || brand === 'qiniuCloud' || brand === 'kimi';
+
+/** A partner is one bundle: saving a blank form over it would delete the protocols left out. */
+export const connectionFormTarget = (group: ProviderGroup | null | undefined) => {
+  const bundle = group && isMultiProtocolSponsorBrand(group.id) ? group.resources[0] : undefined;
+  return bundle
+    ? { mode: 'edit' as const, resource: bundle }
+    : { mode: 'create' as const, resource: null };
+};
 
 export type SponsorAggregationConflict = 'multiple-configs' | 'multiple-openai-keys';
 

@@ -10,6 +10,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import i18n from '../src/i18n';
 import { QuotaFreshness } from '../src/features/quota/components/QuotaFreshness';
 import type { TFunction } from 'i18next';
+import { createCodexQuotaConfig } from '../src/features/quota/providers/codex/data';
+import { testQuotaDependencies } from './helpers/quotaDependencies';
 import type {
   AccountRefreshResult,
   ServerAccount,
@@ -28,7 +30,12 @@ import {
 } from '../src/features/quotaPool/serverQuota';
 import { resetGrantChoices } from '../src/features/quota/providers/claude/selectResetGrant';
 import { createQuotaBatchLoader } from '../src/features/quota/quotaBatch';
-import { poolSourceAccountId } from '../src/features/quotaPool/resetAccounts';
+import {
+  isSpent,
+  markSpent,
+  poolSourceAccountId,
+  spentKey,
+} from '../src/features/quotaPool/resetAccounts';
 import type { SourceOwner } from '../src/services/api/sourceSession';
 import { createQuotaStore } from '../src/stores/useQuotaStore';
 import {
@@ -371,6 +378,26 @@ describe('server numbers in the shared quota store', () => {
     expect(shown.rateLimitResetCreditsApplicableAvailableCount).toBe(1);
     expect(shown.rateLimitResetCredits).toHaveLength(2);
     expect(shown.windows.find((w) => w.id === 'weekly')?.usedPercent).toBe(59);
+  });
+
+  test('a reading from before a spend offers no reset on any page until a newer one arrives', () => {
+    const adapter = createCodexQuotaConfig(testQuotaDependencies);
+    const resets = (observedAtMs: number) => ({ available: 2, usable: 2, observedAtMs });
+    const served = (observedAtMs: number) =>
+      account('alpha', 'codex', 'spent-index', {
+        observedAtMs,
+        resets: resets(observedAtMs) as AccountResets,
+      });
+    const before = served(NOW);
+    expect(adapter.canResetQuota!(serverCodexState(before, t))).toBe(true);
+    markSpent(poolSourceAccountId('alpha', 'codex', 'spent-index'), NOW + 1);
+    markSpent(spentKey(before), NOW); // an older claim never shortens the wait
+    // Auth Files and the Quota page read this state; the pool row reads isSpent.
+    expect(adapter.canResetQuota!(serverCodexState(before, t))).toBe(false);
+    expect(isSpent(before)).toBe(true);
+    const after = served(NOW + 2);
+    expect(adapter.canResetQuota!(serverCodexState(after, t))).toBe(true);
+    expect(isSpent(after)).toBe(false);
   });
 
   test('the server marking an account as having no 5-hour limit reaches its card state', () => {

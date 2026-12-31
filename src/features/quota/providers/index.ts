@@ -8,7 +8,7 @@
 import type { ComponentType } from 'react';
 import type { PoolProviderId } from '@/domain/quotaPool/types';
 import { refreshPoolAccountAfterReset } from '@/features/quotaPool/accountSync';
-import { poolSourceAccountId } from '@/features/quotaPool/resetAccounts';
+import { markSpent, poolSourceAccountId } from '@/features/quotaPool/resetAccounts';
 import { normalizeAuthIndex } from '@/utils/authIndex';
 import { AnthropicResetGrantUnknownOutcome } from '@/services/api/claudeResetGrants';
 import type { SourceOwner } from '@/services/api/sourceSession';
@@ -22,7 +22,7 @@ import { createSourceResetGrants, type ResetGrantScope } from './claude/resetGra
 import { generateResetGrantRequestId } from './claude/resetGrantRequestId';
 import type { TFunction } from 'i18next';
 import { useQuotaStore } from '@/stores';
-import type { AuthFileItem } from '@/types';
+import type { AuthFileItem, CodexQuotaState } from '@/types';
 import type { QuotaBodyProps } from '../types';
 import type { QuotaProviderType, QuotaStore } from './types';
 import { AntigravityQuotaBody } from './antigravity/AntigravityQuotaBody';
@@ -49,7 +49,8 @@ export interface QuotaAdapter {
   filterFn: (file: AuthFileItem) => boolean;
   fetchQuota: (file: AuthFileItem, t: TFunction) => Promise<unknown>;
   enrichQuota?: (file: AuthFileItem, data: unknown, t: TFunction) => Promise<unknown>;
-  resetQuota?: (file: AuthFileItem, t: TFunction) => Promise<unknown>;
+  /** Resolves once the reset is spent; an `error` state says only a later step failed. */
+  resetQuota?: (file: AuthFileItem, t: TFunction) => Promise<QuotaCardState>;
   canResetQuota?: (quota: QuotaCardState) => boolean;
   storeSelector: (state: QuotaStore) => Record<string, QuotaCardState>;
   storeSetter: keyof QuotaStore;
@@ -77,7 +78,7 @@ export const QUOTA_PRESENTATION: Record<QuotaProviderType, Pick<QuotaAdapter, 'B
 function withPoolRefresh(
   session: SourceSession,
   provider: PoolProviderId,
-  reset: (file: AuthFileItem, t: TFunction) => Promise<unknown>
+  reset: (file: AuthFileItem, t: TFunction) => Promise<QuotaCardState>
 ): QuotaAdapter['resetQuota'] {
   return async (file, t) => {
     const history = createQuotaPoolApi();
@@ -108,9 +109,9 @@ const openCodexClaims = new WeakMap<SourceOwner, Map<string, string>>();
  */
 function serverCodexReset(
   session: SourceSession,
-  fetchQuota: (file: AuthFileItem, t: TFunction) => Promise<unknown>
+  config: ReturnType<typeof createQuotaConfigs>['codex']
 ) {
-  return async (file: AuthFileItem, t: TFunction) => {
+  return async (file: AuthFileItem, t: TFunction): Promise<CodexQuotaState> => {
     const authIndex = normalizeAuthIndex(file.auth_index ?? file.authIndex);
     if (!authIndex) throw new Error(t('codex_quota.missing_auth_index'));
     // Never spend for a connection the page has already left.
@@ -141,10 +142,18 @@ function serverCodexReset(
     open.delete(accountId);
     if (result.outcome !== 'reset' && result.outcome !== 'already_redeemed')
       throw new Error(t('codex_quota.reset_not_confirmed'));
+    markSpent(accountId, result.event.settledAtMs ?? undefined);
     // The credit is spent; direct the operator to the existing clear action if the hub kept it.
     if (result.event.cooldownCleared === false)
-      throw new Error(t('codex_quota.reset_cooldown_failed'));
-    return fetchQuota(file, t);
+      return config.buildErrorState(t('codex_quota.reset_cooldown_failed'));
+    try {
+      const data = await config.fetchQuota(file, t);
+      if (!data.rateLimitResetCreditsError) return config.buildSuccessState(data);
+    } catch {
+      // Spent all the same; a page that left the connection still gets no state from it.
+      session.assertCurrent();
+    }
+    return config.buildErrorState(t('codex_quota.reset_refresh_failed'));
   };
 }
 
@@ -165,7 +174,7 @@ export function createQuotaAdapters(
               resetQuota: withPoolRefresh(
                 session,
                 'codex',
-                serverCodexReset(session, config.fetchQuota)
+                serverCodexReset(session, configs.codex)
               ),
             }
           : {}),

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useProviderSource } from '../../ProviderSourceContext';
 import { buildHeaderObject } from '@/utils/headers';
 import { getErrorMessage } from '@/utils/helpers';
@@ -39,6 +39,29 @@ export interface UseModelDiscoveryResult {
   reset: () => void;
 }
 
+type DiscoveryState = Pick<UseModelDiscoveryResult, 'loading' | 'error' | 'models' | 'hasFetched'>;
+const idle: DiscoveryState = { loading: false, error: null, models: [], hasFetched: false };
+
+/** Publish an answer only while it belongs to the inputs still in the form. */
+export async function settleModelDiscovery(
+  load: () => Promise<ModelInfo[]>,
+  isCurrent: () => boolean,
+  publish: (state: DiscoveryState) => void
+) {
+  try {
+    const models = await load();
+    if (isCurrent()) publish({ loading: false, error: null, models, hasFetched: true });
+  } catch (err) {
+    if (isCurrent()) {
+      publish({
+        ...idle,
+        hasFetched: true,
+        error: getErrorMessage(err) || 'Failed to fetch models',
+      });
+    }
+  }
+}
+
 export function useModelDiscovery(args: UseModelDiscoveryArgs): UseModelDiscoveryResult {
   const { modelsApi } = useProviderSource();
   const {
@@ -53,16 +76,14 @@ export function useModelDiscovery(args: UseModelDiscoveryArgs): UseModelDiscover
   } = args;
 
   const available = isModelDiscoveryBrand(brand);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const [hasFetched, setHasFetched] = useState(false);
+  const [state, setState] = useState(idle);
+  const revision = useRef(0);
 
   const fetch = useCallback(async () => {
     if (!available) return;
-    setLoading(true);
-    setError(null);
-    try {
+    const request = ++revision.current;
+    setState((prev) => ({ ...prev, loading: true, error: null }));
+    const load = async () => {
       const baseHeaders = buildHeaderObject(formHeaders);
       const resolvedAuthIndex = (authIndex ?? '').trim() || undefined;
       let next: ModelInfo[] = [];
@@ -126,15 +147,9 @@ export function useModelDiscovery(args: UseModelDiscoveryArgs): UseModelDiscover
           }
         }
       }
-      setModels(next ?? []);
-      setHasFetched(true);
-    } catch (err) {
-      setModels([]);
-      setError(getErrorMessage(err) || 'Failed to fetch models');
-      setHasFetched(true);
-    } finally {
-      setLoading(false);
-    }
+      return next ?? [];
+    };
+    await settleModelDiscovery(load, () => request === revision.current, setState);
   }, [
     modelsApi,
     available,
@@ -149,10 +164,8 @@ export function useModelDiscovery(args: UseModelDiscoveryArgs): UseModelDiscover
   ]);
 
   const reset = useCallback(() => {
-    setModels([]);
-    setError(null);
-    setLoading(false);
-    setHasFetched(false);
+    revision.current += 1;
+    setState(idle);
   }, []);
 
   const inputSignature = useMemo(() => {
@@ -175,11 +188,12 @@ export function useModelDiscovery(args: UseModelDiscoveryArgs): UseModelDiscover
   }, [apiKey, apiKeyEntries, authIndex, baseUrl, fallbackApiKey, formHeaders, proxyUrl]);
 
   const lastSignatureRef = useRef(inputSignature);
-  useEffect(() => {
+  // Before paint, so an answer for the old inputs cannot land in between.
+  useLayoutEffect(() => {
     if (lastSignatureRef.current === inputSignature) return;
     lastSignatureRef.current = inputSignature;
     reset();
   }, [inputSignature, reset]);
 
-  return { available, loading, error, models, hasFetched, fetch, reset };
+  return { available, ...state, fetch, reset };
 }

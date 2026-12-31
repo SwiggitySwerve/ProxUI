@@ -9,6 +9,7 @@ import { createVersionApi } from '@/services/api/version';
 import { modelAccess } from '@/features/authFiles/modelAccessRuntime';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
+import { Link } from 'react-router-dom';
 import { Card } from '@/components/ui/Card';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
@@ -21,6 +22,7 @@ import {
   IconCode,
   IconDownload,
   IconRefreshCw,
+  IconSlidersHorizontal,
 } from '@/components/ui/icons';
 import { useAuthStore, useThemeStore } from '@/stores';
 import { useApiKeysForModels } from '@/hooks/useApiKeysForModels';
@@ -539,6 +541,13 @@ function SourceSystemPage() {
                   </span>
                 </Button>
               </Tooltip>
+              {/* Sources are edited only in the config editor; this just jumps there. */}
+              <Link className="btn btn-secondary btn-sm" to="/config?field=modelCatalog">
+                <span className={styles.modelsActionLabel}>
+                  <IconSlidersHorizontal size={16} />
+                  {t('system_info.models_catalog_sources_link')}
+                </span>
+              </Link>
             </div>
           }
         >

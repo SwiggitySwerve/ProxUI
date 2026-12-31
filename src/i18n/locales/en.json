@@ -863,6 +863,7 @@
     "reset_dialog_limits": "Limits to reset",
     "reset_dialog_limits_unknown": "Codex rate limits",
     "reset_dialog_irreversible": "This can't be undone.",
+    "reset_refresh_failed": "The manual reset was used, but the updated quota could not be read. Refresh the quota; don't use another manual reset.",
     "reset_cooldown_failed": "The manual reset was used, but the gateway cooldown could not be cleared. On the original connection, use Clear cooldown on the credential page; don't use another manual reset.",
     "reset_success": "Used a manual reset for “{{name}}”",
     "reset_failed": "Couldn't use a manual reset for “{{name}}”: {{message}}",
@@ -1468,10 +1469,6 @@
           "label": "Advertise authentication requirement",
           "hint": "On by default. Broadcast metadata only; does not change actual API authentication."
         },
-        "discoveryAdvertiseManagement": {
-          "label": "Advertise management service",
-          "hint": "Off by default. Only announces the management service exists; does not change remote access permissions."
-        },
         "discoveryTitle": "LAN discovery",
         "discoveryHint": "Requires multicast-capable physical interfaces and a non-loopback listener. Docker usually needs host networking; reachability is not guaranteed."
       },
@@ -1593,6 +1590,33 @@
         "codexLiveMediaRelayICEServers": {
           "label": "ICE servers",
           "hint": "Optional STUN/TURN servers using stun:, stuns:, turn:, or turns: URLs. TURN credentials are omitted from the JSON config API. Enter the credential as a password and keep secrets out of screenshots and logs."
+        },
+        "routingSessionAffinityRebindOn": {
+          "label": "Session rebind on failure",
+          "hint": "Only effective when session affinity is enabled. Any failure (default): every credential failure moves the session to the failover credential. Quota or auth errors: transient errors fail over for that request only and the session stays on its credential; quota, auth and model errors move it. Never: a bound session never moves to another credential; the error is returned instead.",
+          "any": "Any failure",
+          "quota": "Quota or auth errors",
+          "never": "Never"
+        },
+        "maxRequestBodyBytes": {
+          "label": "Max request body (bytes)",
+          "hint": "Largest incoming request body the server accepts. 0, a negative number or blank disables the limit."
+        },
+        "tlsHandshakeTimeoutSeconds": {
+          "label": "Upstream TLS handshake timeout (seconds)",
+          "hint": "Limits only the TLS handshake of the built-in upstream TLS client used for Claude Code and Codex/ChatGPT. Connecting, proxy CONNECT and established streams are not affected. 0, a negative number or blank disables it."
+        },
+        "sendKeepaliveBeforeFt": {
+          "label": "Keepalive before first token",
+          "hint": "Also send SSE heartbeats while waiting for the first token. Takes effect only when Keepalive Seconds is greater than 0."
+        },
+        "modelCatalogs": {
+          "title": "Model catalog sources",
+          "hint": "Each source is an http(s) URL or an absolute file path on the backend host. Leave blank to use the default catalog.",
+          "general": "General catalog",
+          "codex": "Codex catalog",
+          "devin": "Devin catalog",
+          "placeholder": "Default"
         }
       },
       "search": {
@@ -1889,7 +1913,9 @@
         "payload_replace_invalid_paths": "Enter at least one non-blank JSON path. Paths cannot be combined with a role, all, or positions.",
         "payload_replace_invalid_models": "Add at least one model with a non-empty name and valid conditions.",
         "payload_replace_invalid_replacements": "Add at least one valid replacement. Literal sources cannot be empty. Regex uses Go RE2; an empty replacement deletes the matched text.",
-        "payload_replace_blocks_source": "Finish or remove the incomplete replacement rule before switching to Source."
+        "payload_replace_blocks_source": "Finish or remove the incomplete replacement rule before switching to Source.",
+        "unsafe_integer_use_source": "This whole number is outside the range the visual editor can keep exactly. Edit this setting in YAML source mode.",
+        "invalid_catalog_source": "Enter an http(s) URL or an absolute file path."
       },
       "common": {
         "edit": "Edit",
@@ -1922,7 +1948,8 @@
         "regex": "Regex (RE2)",
         "pattern": "RE2 pattern"
       }
-    }
+    },
+    "unsafe_yaml_structure": "The visual editor cannot safely change {{path}} without altering other YAML settings. Your draft is retained. Make this change in the source editor instead."
   },
   "quota_management": {
     "account_off": "Account off",
@@ -2173,7 +2200,8 @@
     "clear_login_title": "Local Login Data",
     "clear_login_desc": "Clear locally saved login data and sign out.",
     "clear_login_button": "Clear login data",
-    "clear_login_confirm": "Clear local login data and sign out now?"
+    "clear_login_confirm": "Clear local login data and sign out now?",
+    "models_catalog_sources_link": "Catalog sources"
   },
   "notification": {
     "trusted_proxies_restart_required": "Trusted proxy settings saved. Restart the backend to apply them.",
@@ -2382,7 +2410,6 @@
       "detailHint": "{{provider}} is persisted into the matching API key configs by protocol; this view manages them together.",
       "registerLink": "Register here",
       "registerNow": "Register now",
-      "kimiPromo": "New users get API credit worth 10% of their first successful top-up, up to ¥1000. Offer ends September 30.",
       "dashboardLink": "Dashboard",
       "emptyRegisterHint": "No configuration yet.",
       "apiKeyHint": "This key is only written to the selected group/protocol config.",
@@ -2665,6 +2692,7 @@
     "intro": "Choose a Codex credential. After you authorize in the browser, SIWC will be bound to it.",
     "target": "Credential",
     "active": "Active",
+    "invalid": "Invalid",
     "bound": "Bound · inactive",
     "unbound": "Not bound",
     "expires": "Expires {{date}}",

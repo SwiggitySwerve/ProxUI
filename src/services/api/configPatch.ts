@@ -1,4 +1,5 @@
 import { isMap as isYamlMap, parseDocument } from 'yaml';
+import { parseConfigDocument } from './configYaml';
 import { apiClient } from './client';
 import type { SourceSession, ManagementTransport } from './sourceSession';
 
@@ -131,8 +132,16 @@ export function buildConfigPatch(beforeYaml: string, afterYaml: string): ConfigP
 }
 
 export class ConfigDraftConflictError extends Error {
-  constructor(readonly path: readonly string[]) {
-    super(`Configuration list changed concurrently: ${path.join('.')}`);
+  constructor(
+    readonly path: readonly string[],
+    readonly reason:
+      'concurrent_list_conflict' | 'unsafe_yaml_structure' = 'concurrent_list_conflict'
+  ) {
+    super(
+      reason === 'concurrent_list_conflict'
+        ? `Configuration list changed concurrently: ${path.join('.')}`
+        : `Cannot safely edit YAML structure: ${path.join('.')}`
+    );
     this.name = 'ConfigDraftConflictError';
   }
 }
@@ -190,7 +199,7 @@ export function rebaseConfigDraft(
   const plan = buildConfigPatch(beforeYaml, draftYaml);
   // Validate readback and reject ambiguous list mutations before advancing the baseline.
   assertConfigListsUnchanged(beforeYaml, draftYaml, latestYaml);
-  const doc = parseDocument(latestYaml);
+  const doc = parseConfigDocument(latestYaml);
 
   const ensureParents = (path: string[]) => {
     for (let length = 1; length < path.length; length += 1) {

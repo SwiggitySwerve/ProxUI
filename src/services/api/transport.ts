@@ -3,7 +3,12 @@
  * Replaces the original src/core/api-client.js
  */
 
-import axios, { AxiosInstance, AxiosRequestConfig, AxiosResponse } from 'axios';
+import axios, {
+  AxiosInstance,
+  AxiosRequestConfig,
+  AxiosResponse,
+  InternalAxiosRequestConfig,
+} from 'axios';
 import type { ApiClientConfig, ApiError } from '@/types';
 import {
   BUILD_DATE_HEADER_KEYS,
@@ -44,9 +49,9 @@ export class ApiClient {
   /**
    * Set API configuration
    */
-  setConfig(config: ApiClientConfig): void {
+  setConfig(config: ApiClientConfig, { newSession = false } = {}): void {
     const apiBase = computeApiUrl(config.apiBase);
-    if (apiBase !== this.apiBase || config.managementKey !== this.managementKey) {
+    if (newSession || apiBase !== this.apiBase || config.managementKey !== this.managementKey) {
       this.connectionRevision += 1;
     }
     this.apiBase = apiBase;
@@ -146,23 +151,34 @@ export class ApiClient {
    */
   private setupInterceptors(): void {
     // Request interceptor
+    const bindConnection = (config: InternalAxiosRequestConfig) => {
+      this.requestRevisions.set(config, this.connectionRevision);
+      // Set baseURL
+      config.baseURL = this.apiBase;
+
+      // Add authorization header
+      if (this.managementKey) {
+        config.headers.Authorization = `Bearer ${this.managementKey}`;
+      }
+
+      return config;
+    };
+    const { policy } = this;
     this.instance.interceptors.request.use(
-      async (config) => {
-        if (this.policy) guardSourceRequest(config, this.policy);
-        const gate = this.policy?.authGate;
-        if (gate && (await gate.enter())) this.authProbes.add(config);
-        this.requestRevisions.set(config, this.connectionRevision);
-        // Set baseURL
-        config.baseURL = this.apiBase;
-
-        // Add authorization header
-        if (this.managementKey) {
-          config.headers.Authorization = `Bearer ${this.managementKey}`;
-        }
-
-        return config;
+      policy
+        ? async (config) => {
+            guardSourceRequest(config, policy);
+            const gate = policy.authGate;
+            if (gate && (await gate.enter())) this.authProbes.add(config);
+            return bindConnection(config);
+          }
+        : bindConnection,
+      (error) => {
+        throw this.handleError(error);
       },
-      (error) => Promise.reject(this.handleError(error))
+      // The shared client can change connection: bind a request when it is made, not a microtask
+      // later. A source transport never changes connection and may wait on its auth gate.
+      { synchronous: !policy }
     );
 
     // Response interceptor

@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, spyOn, test } from 'bun:test';
+import { REQUEST_TIMEOUT_MS } from '../src/utils/constants';
 import axios from 'axios';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -82,8 +83,9 @@ function fixture(instanceId: string, families = ['claude']) {
     delete: async () => {
       throw new Error('Unexpected DELETE');
     },
-    getRaw: async () => {
-      throw new Error('Unexpected raw request');
+    getRaw: async (path: string) => {
+      if (path !== '/config') throw new Error('Unexpected raw request');
+      return { data: await transport.get(path), headers: { etag: 'W/"fixture"' } } as never;
     },
     postForm: async () => {
       throw new Error('Unexpected form request');
@@ -383,6 +385,7 @@ describe('provider source workbench ownership', () => {
     expect(http.mock.calls[0]).toEqual([
       'https://a.invalid/v1/models',
       {
+        timeout: REQUEST_TIMEOUT_MS,
         headers: { Authorization: 'Bearer client-a' },
         signal: a.session.signal,
       },

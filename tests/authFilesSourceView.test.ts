@@ -24,7 +24,10 @@ function fixture(respond: (config: InternalAxiosRequestConfig) => unknown | Prom
   const adapter = axios.defaults.adapter;
   axios.defaults.adapter = async (config) => {
     calls.push(config);
-    return { data: await respond(config), status: 200, statusText: 'OK', headers: {}, config };
+    const answer = await respond(config);
+    const data = config.url === '/config' ? { oauth: { 'excluded-models': answer } } : answer;
+    const headers = { etag: '"fixture"' };
+    return { data, status: 200, statusText: 'OK', headers, config };
   };
   try {
     sessions.configure(

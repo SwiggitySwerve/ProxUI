@@ -7,12 +7,21 @@ import { normalizeModelList } from '@/utils/models';
 import { normalizeApiBase } from '@/utils/connection';
 import { apiCallApi, createApiCallApi, getApiCallErrorMessage } from './apiCall';
 import { isRecord } from '@/utils/helpers';
+import { REQUEST_TIMEOUT_MS } from '@/utils/constants';
 import type { SourceSession } from './sourceSession';
 import { createApiKeysApi } from './apiKeys';
 
 const DEFAULT_CLAUDE_BASE_URL = 'https://api.anthropic.com';
 const DEFAULT_GEMINI_BASE_URL = 'https://generativelanguage.googleapis.com';
 const DEFAULT_ANTHROPIC_VERSION = '2023-06-01';
+/** A login page or proxy error served as 200 must fail, not look like an empty model list. */
+function readPublicModelList(data: unknown) {
+  const body = isRecord(data) ? data : undefined;
+  const payload = body?.data ?? body?.models ?? data;
+  if (!Array.isArray(payload)) throw new TypeError('Expected a model list from /v1/models');
+  return normalizeModelList(payload, { dedupe: true });
+}
+
 const buildRequestSignature = (
   url: string,
   headers: Record<string, string>,
@@ -101,13 +110,13 @@ export function createModelsApi(session: SourceSession, options: ModelsSourceOpt
       if (!key || !clientKeys.includes(key)) throw new Error('A source client API key is required');
       // This transport has no management credentials, defaults, or caller-supplied headers.
       const response = await axios.get(options.modelsUrl, {
+        timeout: REQUEST_TIMEOUT_MS,
         headers: { Authorization: `Bearer ${key}` },
         signal,
       });
       session.assertCurrent();
       signal.throwIfAborted();
-      const payload = response.data?.data ?? response.data?.models ?? response.data;
-      return normalizeModelList(payload, { dedupe: true });
+      return readPublicModelList(response.data);
     },
     () => session.signal
   );
@@ -142,10 +151,10 @@ function buildModelsApi(
       }
 
       const response = await axios.get(endpoint, {
+        timeout: REQUEST_TIMEOUT_MS,
         headers: Object.keys(resolvedHeaders).length ? resolvedHeaders : undefined,
       });
-      const payload = response.data?.data ?? response.data?.models ?? response.data;
-      return normalizeModelList(payload, { dedupe: true });
+      return readPublicModelList(response.data);
     },
 
     /**

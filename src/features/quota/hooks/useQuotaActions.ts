@@ -157,14 +157,16 @@ export function useQuotaActions(
           const setQuota = getQuotaSetter(adapter, store);
           setResettingQuotaName(cacheKey);
           try {
-            const data = await resetQuotaFn(file, t);
+            const state = await resetQuotaFn(file, t);
             if (!isQuotaSourceCurrent(session)) return;
             commitIfQuotaCacheCurrent(cacheGeneration, () => {
               setQuota((prev) => ({
                 ...prev,
-                [cacheKey]: adapter.buildSuccessState(data),
+                [cacheKey]: state,
               }));
-              showNotification(t('codex_quota.reset_success', { name }), 'success');
+              if (state.status === 'error')
+                showNotification(state.error ?? t('common.unknown_error'), 'warning');
+              else showNotification(t('codex_quota.reset_success', { name }), 'success');
             });
           } catch (err: unknown) {
             if (!isQuotaSourceCurrent(session)) return;

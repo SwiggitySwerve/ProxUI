@@ -20,6 +20,17 @@ const mock = (
   spies.push(spy);
   return spy;
 };
+/** `/config` answers with what `get` holds as both OAuth maps, tagged the way nginx tags it. */
+const mockConfig = () => {
+  const spy = spyOn(apiClient, 'getRaw').mockImplementation((async (path: string) => {
+    const map = await apiClient.get(path);
+    const oauth = { 'model-alias': map, 'excluded-models': map };
+    return { data: { oauth }, headers: { etag: 'W/"config-tag"' } };
+  }) as never);
+  spies.push(spy);
+  return spy;
+};
+const IF_MATCH = { headers: { 'If-Match': '"config-tag"' } };
 afterEach(() => spies.splice(0).forEach((spy) => spy.mockRestore()));
 
 describe('v8 management API contracts', () => {
@@ -40,6 +51,7 @@ describe('v8 management API contracts', () => {
   test('read/modify/write operations abort after a connection change, even when switched back', async () => {
     const first = { apiBase: 'https://first.invalid', managementKey: 'fixture' };
     apiClient.setConfig(first);
+    mockConfig();
     const get = mock('get');
     const put = mock('put');
     try {
@@ -67,6 +79,7 @@ describe('v8 management API contracts', () => {
   });
 
   test('OAuth configuration reads direct maps and writes direct provider lists', async () => {
+    mockConfig();
     const get = mock('get', {
       codex: [{ name: 'source', alias: 'alias', 'force-mapping': false }],
     });
@@ -78,22 +91,31 @@ describe('v8 management API contracts', () => {
     await authFilesApi.saveOauthModelAlias('codex', [
       { name: 'source', alias: 'alias', forceMapping: false },
     ]);
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', {
-      codex: [{ name: 'source', alias: 'alias', 'force-mapping': false }],
-    });
+    expect(put).toHaveBeenLastCalledWith(
+      '/config/oauth/model-alias',
+      {
+        codex: [{ name: 'source', alias: 'alias', 'force-mapping': false }],
+      },
+      IF_MATCH
+    );
     get.mockResolvedValue({ codex: ['blocked'] });
     expect(await authFilesApi.getOauthExcludedModels()).toEqual({ codex: ['blocked'] });
     expect(get).toHaveBeenLastCalledWith('/config/oauth/excluded-models');
     await authFilesApi.saveOauthExcludedModels('codex', ['blocked']);
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/excluded-models', { codex: ['blocked'] });
+    expect(put).toHaveBeenLastCalledWith(
+      '/config/oauth/excluded-models',
+      { codex: ['blocked'] },
+      IF_MATCH
+    );
     await authFilesApi.deleteOauthModelAlias('codex');
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', {});
+    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', {}, IF_MATCH);
     await authFilesApi.deleteOauthExcludedEntry('codex');
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/excluded-models', {});
+    expect(put).toHaveBeenLastCalledWith('/config/oauth/excluded-models', {}, IF_MATCH);
   });
 
   test('OAuth writes remove case/whitespace aliases without losing unrelated raw entries', async () => {
     const other = [{ name: 'other', alias: 'other', future: 'preserve' }];
+    mockConfig();
     const get = mock('get', {
       ' Codex ': [{ name: 'old', alias: 'old' }],
       codex: [{ name: 'duplicate', alias: 'duplicate' }],
@@ -101,20 +123,32 @@ describe('v8 management API contracts', () => {
     });
     const put = mock('put');
     await authFilesApi.saveOauthModelAlias('codex', [{ name: 'new', alias: 'new' }]);
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', {
-      claude: other,
-      codex: [{ name: 'new', alias: 'new' }],
-    });
+    expect(put).toHaveBeenLastCalledWith(
+      '/config/oauth/model-alias',
+      {
+        claude: other,
+        codex: [{ name: 'new', alias: 'new' }],
+      },
+      IF_MATCH
+    );
     await authFilesApi.deleteOauthModelAlias('codex');
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', { claude: other });
+    expect(put).toHaveBeenLastCalledWith('/config/oauth/model-alias', { claude: other }, IF_MATCH);
     get.mockResolvedValue({ ' Codex ': ['a'], CODEX: ['b'], claude: ['keep'] });
     await authFilesApi.saveOauthExcludedModels('codex', ['new']);
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/excluded-models', {
-      claude: ['keep'],
-      codex: ['new'],
-    });
+    expect(put).toHaveBeenLastCalledWith(
+      '/config/oauth/excluded-models',
+      {
+        claude: ['keep'],
+        codex: ['new'],
+      },
+      IF_MATCH
+    );
     await authFilesApi.deleteOauthExcludedEntry('codex');
-    expect(put).toHaveBeenLastCalledWith('/config/oauth/excluded-models', { claude: ['keep'] });
+    expect(put).toHaveBeenLastCalledWith(
+      '/config/oauth/excluded-models',
+      { claude: ['keep'] },
+      IF_MATCH
+    );
   });
 
   test('concurrent OAuth alias renames and deletes preserve every provider update', async () => {
@@ -123,6 +157,7 @@ describe('v8 management API contracts', () => {
       claude: [{ name: 'claude-model', alias: 'shared' }],
       gemini: [{ name: 'untouched', alias: 'keep', future: true }],
     };
+    mockConfig();
     mock('get').mockImplementation(async () => structuredClone(stored));
     mock('put').mockImplementation(async (_path, value) => {
       stored = structuredClone(value) as Record<string, unknown>;
@@ -148,6 +183,7 @@ describe('v8 management API contracts', () => {
 
   test('concurrent excluded-model writes preserve changes and recover after a failed write', async () => {
     let stored: Record<string, unknown> = { codex: ['old'], claude: ['old'] };
+    mockConfig();
     mock('get').mockImplementation(async () => structuredClone(stored));
     const put = mock('put').mockImplementation(async (_path, value) => {
       stored = structuredClone(value) as Record<string, unknown>;
@@ -181,6 +217,7 @@ describe('v8 management API contracts', () => {
     const readStarted = new Promise<void>((resolve) => {
       notifyRead = resolve;
     });
+    mockConfig();
     const get = mock('get').mockImplementationOnce(async () => {
       notifyRead();
       return blockedRead;
@@ -210,6 +247,7 @@ describe('v8 management API contracts', () => {
   });
 
   test('only missing persisted config fields default; auth/network/route failures propagate', async () => {
+    mockConfig();
     const get = mock('get');
     const readers = [
       apiKeysApi.list,
@@ -226,11 +264,28 @@ describe('v8 management API contracts', () => {
       }
     }
     const put = mock('put');
-    get.mockRejectedValue({ status: 404, apiCode: 'not_found' });
+    get.mockResolvedValue(undefined);
     await authFilesApi.deleteOauthModelAlias('codex');
-    expect(put).toHaveBeenCalledWith('/config/oauth/model-alias', {});
+    expect(put).toHaveBeenCalledWith('/config/oauth/model-alias', {}, IF_MATCH);
     get.mockRejectedValue({ status: 405 });
     await expect(authFilesApi.deleteOauthModelAlias('codex')).rejects.toEqual({ status: 405 });
+    expect(put).toHaveBeenCalledTimes(1);
+  });
+
+  test('an OAuth map write is refused when the config changed since it was read', async () => {
+    mock('get', { claude: ['keep'] });
+    const raw = mockConfig();
+    const put = mock('put').mockRejectedValue({ status: 412 });
+    await expect(authFilesApi.saveOauthExcludedModels('codex', ['new'])).rejects.toThrow(
+      'configuration changed'
+    );
+    expect(put).toHaveBeenCalledTimes(1);
+    for (const etag of [undefined, '', '*', '"a", "b"']) {
+      raw.mockResolvedValue({ data: {}, headers: { etag } } as never);
+      await expect(authFilesApi.saveOauthExcludedModels('codex', ['new'])).rejects.toThrow(
+        'configuration changed'
+      );
+    }
     expect(put).toHaveBeenCalledTimes(1);
   });
 
@@ -341,7 +396,10 @@ describe('v8 management API contracts', () => {
     expect(form.mock.calls.at(-1)?.[0]).toBe('/oauth/import?provider=vertex');
     expect(await configFileApi.fetchConfigYaml()).toBe('config: yaml');
     expect(raw.mock.calls.at(-1)?.[0]).toBe('/config.yaml');
-    await configFileApi.saveConfigYaml('config: yaml');
+    for (const unsafe of [null, '', '*', '""', '"a", "b"'])
+      await expect(configFileApi.saveConfigYaml('port: 3', unsafe)).rejects.toThrow('ETag');
+    await configFileApi.saveConfigYaml('config: yaml', 'W/"tag"');
+    expect(put.mock.calls.at(-1)?.[2]).toMatchObject({ headers: { 'If-Match': '"tag"' } });
     expect(put.mock.calls.at(-1)?.slice(0, 2)).toEqual(['/config.yaml', 'config: yaml']);
   });
 });

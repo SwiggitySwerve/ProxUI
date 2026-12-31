@@ -31,6 +31,26 @@ describe('buildConfigPatch', () => {
     });
   }
 
+  test('unquoted all-digit client keys are shown and survive an edit to the list', () => {
+    const before =
+      'access:\n  api-keys:\n    - 00123 # door\n    - 4111\n    - example\n';
+    const keys = ['00123', '4111', 'example'];
+    expect(runVisualConfig(before).visualValues.apiKeysText).toBe(keys.join('\n'));
+    const visual = runVisualConfig(before, [{ apiKeysText: [...keys, 'another'].join('\n') }]);
+    const after = visual.applyVisualChangesToYaml(before);
+    expect(buildConfigPatch(before, after)).toEqual({
+      patch: { access: { 'api-keys': [...keys, 'another'] } },
+      deletions: [],
+    });
+    expect(after).toContain('# door');
+  });
+
+  test('a client-key list the editor cannot show is refused, not overwritten', () => {
+    const before = 'access:\n  api-keys:\n    - {key: hidden}\n    - example\n';
+    const visual = runVisualConfig(before, [{ apiKeysText: 'example\nanother' }]);
+    expect(() => visual.applyVisualChangesToYaml(before)).toThrow();
+  });
+
   test('real visual edits never upload untouched unknown configuration', () => {
     const before = 'plugins: {configs: {example: {secret: unchanged}}}\nserver: {port: 8317}\n';
     const visual = runVisualConfig(before, [{ port: '9000', debug: true }]);

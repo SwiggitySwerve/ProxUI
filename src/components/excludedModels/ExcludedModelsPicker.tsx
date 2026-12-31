@@ -4,6 +4,7 @@ import { IconAlertTriangle, IconChevronDown, IconLoader2 } from '@/components/ui
 import { ExcludedModelChipRow, ExcludedModelRuleChip } from './ExcludedModelRuleChip';
 import { ExcludedModelsPanel, type ExcludedModelCandidate } from './ExcludedModelsPanel';
 import {
+  currentRuleEditorDraft,
   formatExcludedRulesText,
   getModelExclusionState,
   matchedModelsByRule,
@@ -12,6 +13,7 @@ import {
   splitExcludedRules,
   summarizeExclusion,
   toggleExcludedRule,
+  type RuleEditorDraft,
 } from './excludedModelRules';
 import styles from './ExcludedModelsPicker.module.scss';
 
@@ -63,6 +65,7 @@ export function ExcludedModelsPicker({
   const panelId = `${baseId}-panel`;
   const listboxId = `${baseId}-listbox`;
   const [open, setOpen] = useState(false);
+  const [ruleDraft, setRuleDraft] = useState<RuleEditorDraft | null>(null);
   const [reservedHit, setReservedHit] = useState(false);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
 
@@ -81,6 +84,9 @@ export function ExcludedModelsPicker({
     [reservedKeys, value]
   );
 
+  const editing = currentRuleEditorDraft(ruleDraft, rules);
+  if (ruleDraft && !editing) setRuleDraft(null);
+
   const candidateIds = useMemo(() => candidates.map((c) => c.id), [candidates]);
   const stats = useMemo(() => summarizeExclusion(rules, candidateIds), [candidateIds, rules]);
   const { exactRules, unknownRules, customRules } = useMemo(
@@ -91,7 +97,9 @@ export function ExcludedModelsPicker({
   const commit = useCallback(
     (next: readonly string[]) => {
       // 出口再滤一次保留规则：纵深防御，规则编辑器里手打的 `*` 到不了调用方。
-      onChange(next.filter((rule) => !reservedKeys.has(rule.trim().toLowerCase())));
+      const published = next.filter((rule) => !reservedKeys.has(rule.trim().toLowerCase()));
+      onChange(published);
+      return published;
     },
     [onChange, reservedKeys]
   );
@@ -127,7 +135,11 @@ export function ExcludedModelsPicker({
       .split(/\r?\n/)
       .some((line) => reservedKeys.has(line.trim().toLowerCase()));
     setReservedHit(typedReserved);
-    commit(replaceCustomExcludedRules(rules, candidateIds, text));
+    // Merge against the selection before typing, not exact matches from the previous keystroke.
+    const baseRules = editing?.baseRules ?? rules;
+    const baseCandidates = editing?.baseCandidates ?? candidateIds;
+    const published = commit(replaceCustomExcludedRules(baseRules, baseCandidates, text));
+    setRuleDraft({ text, baseRules, baseCandidates, published });
   };
 
   const dismissPanel = useCallback(() => {
@@ -280,7 +292,8 @@ export function ExcludedModelsPicker({
           <textarea
             id={`${baseId}-rules`}
             className="input"
-            value={formatExcludedRulesText(customRules)}
+            value={editing?.text ?? formatExcludedRulesText(customRules)}
+            onBlur={() => setRuleDraft(null)}
             placeholder={t('excluded_models.rules_placeholder')}
             rows={3}
             disabled={disabled}
