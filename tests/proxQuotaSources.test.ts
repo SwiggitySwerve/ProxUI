@@ -1300,6 +1300,147 @@ describe('fully used accounts and reset claims', () => {
     expect(f.collector.exhausted.has(id)).toBe(false);
   });
 
+  describe('an account the provider refused, then served again', () => {
+    const refused = { status_code: 403, body: '' };
+    const wait = { status_code: 429, header: { 'Retry-After': ['3600'] }, body: '' };
+    const served = { status_code: 200, body: JSON.stringify(usage('claude', 20)) };
+    const verifiedAt = (atMs: number | null, extra: Record<string, unknown> = {}) => ({
+      files: [
+        {
+          ...credential('claude'),
+          quota_blocked: false,
+          ...(atMs === null ? {} : { last_inference_verified_at: new Date(atMs).toISOString() }),
+          ...extra,
+        },
+      ],
+    });
+    /** One good read, then the answers in `reads`, one per collection. Returns the clock. */
+    const failing = async (f: ReturnType<typeof fixture>, reads: unknown[]) => {
+      f.inventories.set('source-a', verifiedAt(NOW));
+      f.responses.set(usageUrl, served);
+      await f.collector.refresh();
+      let at = NOW;
+      for (const response of reads) {
+        f.responses.set(usageUrl, response);
+        f.advance(REFRESH_INTERVAL_MS);
+        at += REFRESH_INTERVAL_MS;
+        await f.collector.refresh();
+      }
+      return { id: f.store.listAccounts()[0].id, at };
+    };
+
+    test('its first completed request ends the wait and reads it at once', async () => {
+      const f = fixture(['source-a']);
+      const { id, at } = await failing(f, [refused, wait]);
+      expect(f.collector.rateLimitedUntilMs(id)).not.toBeNull();
+      f.advance(2 * 60_000);
+      // Still refused: the last completed request is from before the refusal.
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+      f.inventories.set('source-a', verifiedAt(at + 60_000));
+      f.responses.set(usageUrl, served);
+      f.advance(5_000);
+      const { reread } = await f.collector.syncInventory();
+      expect(reread).toEqual([id]);
+      await f.collector.pollAdded(reread);
+      expect(usageReads(f)).toBe(4);
+      expect(f.collector.rateLimitedUntilMs(id)).toBeNull();
+      expect(f.store.listAccounts()[0].lastErrorAtMs).toBeNull();
+      expect(f.collector.issues).toEqual([]);
+      f.inventories.set('source-a', verifiedAt(at + 2 * 60_000));
+      f.advance(5_000);
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+    });
+
+    test('with no page open, the next collection reads it', async () => {
+      const f = fixture(['source-a']);
+      const { id, at } = await failing(f, [refused, wait]);
+      f.inventories.set('source-a', verifiedAt(at + 60_000));
+      f.responses.set(usageUrl, served);
+      f.advance(REFRESH_INTERVAL_MS);
+      await f.collector.refresh();
+      expect(usageReads(f)).toBe(4);
+      expect(f.collector.rateLimitedUntilMs(id)).toBeNull();
+    });
+
+    test('a wait that no refusal came before stands, however busy the account', async () => {
+      const f = fixture(['source-a']);
+      const { id, at } = await failing(f, [wait]);
+      f.inventories.set('source-a', verifiedAt(at + 60_000));
+      f.advance(2 * 60_000);
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+      f.advance(REFRESH_INTERVAL_MS);
+      await f.collector.refresh();
+      expect(usageReads(f)).toBe(2);
+      expect(f.collector.rateLimitedUntilMs(id)).not.toBeNull();
+    });
+
+    test('a wait given after the recovery read stands', async () => {
+      const f = fixture(['source-a']);
+      const { id, at } = await failing(f, [refused, wait]);
+      f.advance(2 * 60_000);
+      f.inventories.set('source-a', verifiedAt(at + 60_000));
+      await f.collector.pollAdded((await f.collector.syncInventory()).reread);
+      expect(usageReads(f)).toBe(4);
+      f.advance(20 * 60_000);
+      f.inventories.set('source-a', verifiedAt(at + 21 * 60_000));
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+      expect(f.collector.rateLimitedUntilMs(id)).not.toBeNull();
+    });
+
+    test('usage refused while requests succeed is brought forward at most every 15 minutes', async () => {
+      const f = fixture(['source-a']);
+      const { id, at } = await failing(f, [refused]);
+      let now = at;
+      const syncAfter = async (ms: number) => {
+        f.advance(ms);
+        now += ms;
+        f.inventories.set('source-a', verifiedAt(now - 1_000));
+        const { reread } = await f.collector.syncInventory();
+        await f.collector.pollAdded(reread);
+        return reread;
+      };
+      // Inside the read spacing it stays queued rather than spending the recovery on no read.
+      expect(await syncAfter(10_000)).toEqual([]);
+      expect(await syncAfter(CLAUDE_READ_SPACING_MS)).toEqual([id]);
+      expect(await syncAfter(5 * 60_000)).toEqual([]);
+      expect(await syncAfter(10 * 60_000)).toEqual([id]);
+      expect(usageReads(f)).toBe(4);
+    });
+
+    test('a fully used account still refused after its recovery read keeps its 30-minute checks', async () => {
+      const f = fixture(['source-a']);
+      f.inventories.set('source-a', verifiedAt(NOW));
+      f.responses.set(usageUrl, fullyUsed);
+      await f.collector.refresh();
+      const { id } = f.store.listAccounts()[0];
+      f.responses.set(usageUrl, refused);
+      f.advance(REFRESH_INTERVAL_MS);
+      await f.collector.refreshAccount(id);
+      f.advance(2 * 60_000);
+      f.inventories.set('source-a', verifiedAt(NOW + REFRESH_INTERVAL_MS + 60_000));
+      const { reread } = await f.collector.syncInventory();
+      expect(reread).toEqual([id]);
+      await f.collector.pollAdded(reread);
+      expect(usageReads(f)).toBe(3);
+      for (let check = 0; check < 2; check += 1) {
+        f.advance(REFRESH_INTERVAL_MS);
+        await f.collector.refresh();
+      }
+      expect(usageReads(f)).toBe(3);
+    });
+
+    test('a disabled account, or one that needs sign-in, has not recovered', async () => {
+      const f = fixture(['source-a']);
+      const { at } = await failing(f, [refused, wait]);
+      f.advance(2 * 60_000);
+      f.inventories.set('source-a', verifiedAt(at + 60_000, { requires_sign_in: true }));
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+      f.advance(5_000);
+      f.inventories.set('source-a', verifiedAt(at + 60_000, { disabled: true }));
+      expect((await f.collector.syncInventory()).reread).toEqual([]);
+    });
+  });
+
   test('a new, spent five-hour cap keeps a pending profile check on the short cadence', async () => {
     const f = fixture(['source-a']);
     f.responses.set(usageUrl, weeklyOnly);
