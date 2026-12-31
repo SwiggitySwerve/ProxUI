@@ -26,7 +26,7 @@ import { SponsorCampaignCard } from './components/SponsorCampaignCard';
 import { SponsorQuickStartPanel } from './components/SponsorQuickStartPanel';
 import { ProviderSheet, type ProviderSheetHandle } from './sheets/ProviderSheet';
 import { APIKEY_FUN_DISPLAY_NAME } from './sponsor';
-import { isMultiProtocolSponsorBrand } from './sponsorDefinitions';
+import { connectionFormTarget, isMultiProtocolSponsorBrand } from './sponsorDefinitions';
 import { isSponsorPartialMutationError } from './sponsorMutationRecovery';
 import { useProviderWorkbench } from './useProviderWorkbench';
 import {
@@ -211,10 +211,14 @@ function ProviderSourcePanel({
         : allGroups.filter((group) => group.id !== 'apikeyFun'),
     [allGroups, fixedBrand]
   );
-  const firstVisibleBrand = groups[0]?.id ?? fixedBrand ?? 'gemini';
+  const firstVisibleBrand =
+    groups.find((group) => group.resources.length > 0)?.id ??
+    groups[0]?.id ??
+    fixedBrand ??
+    'gemini';
   const activeBrand =
     fixedBrand ??
-    (groups.some((group) => group.id === uiState.activeBrand)
+    (uiState.activeBrand && groups.some((group) => group.id === uiState.activeBrand)
       ? uiState.activeBrand
       : firstVisibleBrand);
   const activeFilterState = getProviderFilterState(uiState, activeBrand);
@@ -341,8 +345,8 @@ function ProviderSourcePanel({
 
   const openCreate = useCallback(() => {
     const brand = activeBrand;
-    setSheetState({ open: true, brand, mode: 'create', resource: null });
-  }, [activeBrand]);
+    setSheetState({ open: true, brand, ...connectionFormTarget(activeGroup) });
+  }, [activeBrand, activeGroup]);
 
   const openView = useCallback((resource: ProviderResource) => {
     setSheetState({

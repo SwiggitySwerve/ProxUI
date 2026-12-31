@@ -11,6 +11,7 @@ const Icon = CONFIG_TAB_ICONS.network;
 
 type RoutingStrategy = VisualConfigValues['routingStrategy'];
 type DisableImageGeneration = VisualConfigValues['disableImageGeneration'];
+type RebindOn = VisualConfigValues['routingSessionAffinityRebindOn'];
 
 /** 02 网络配置：代理、重试、路由策略、图像生成开关与网络行为开关。 */
 export function SectionNetwork({
@@ -21,6 +22,13 @@ export function SectionNetwork({
   onChange,
 }: ConfigSectionProps) {
   const { t } = useTranslation();
+  const tlsHandshakeTimeoutError = getValidationMessage(
+    t,
+    validationErrors?.tlsHandshakeTimeoutSeconds
+  );
+  // 空 / <=0 即不限制（后端语义）：输入框内标「已禁用」，校验出错时让位给错误信息。
+  const isTlsHandshakeTimeoutOff =
+    !tlsHandshakeTimeoutError && Number(values.tlsHandshakeTimeoutSeconds) <= 0;
 
   const routingStrategyOptions: Array<{ value: RoutingStrategy; label: string }> = [
     {
@@ -38,6 +46,21 @@ export function SectionNetwork({
     {
       value: 'soonest-reset',
       label: t('config_management.visual.sections.network.strategy_soonest_reset'),
+    },
+  ];
+
+  const rebindOnOptions: Array<{ value: RebindOn; label: string }> = [
+    {
+      value: 'any',
+      label: t('config_management.visual.additions.routingSessionAffinityRebindOn.any'),
+    },
+    {
+      value: 'quota',
+      label: t('config_management.visual.additions.routingSessionAffinityRebindOn.quota'),
+    },
+    {
+      value: 'never',
+      label: t('config_management.visual.additions.routingSessionAffinityRebindOn.never'),
     },
   ];
 
@@ -105,6 +128,23 @@ export function SectionNetwork({
           error={getValidationMessage(t, validationErrors?.maxRetryInterval)}
         />
         <TextSetting
+          fieldId="tlsHandshakeTimeoutSeconds"
+          size="sm"
+          label={t('config_management.visual.additions.tlsHandshakeTimeoutSeconds.label')}
+          description={t('config_management.visual.additions.tlsHandshakeTimeoutSeconds.hint')}
+          type="number"
+          placeholder="0"
+          value={values.tlsHandshakeTimeoutSeconds}
+          onChange={(tlsHandshakeTimeoutSeconds) => onChange({ tlsHandshakeTimeoutSeconds })}
+          disabled={disabled}
+          error={tlsHandshakeTimeoutError}
+          adornment={
+            isTlsHandshakeTimeoutOff
+              ? t('config_management.visual.sections.streaming.disabled')
+              : undefined
+          }
+        />
+        <TextSetting
           fieldId="authAutoRefreshWorkers"
           size="sm"
           label={t('config_management.visual.sections.network.auth_auto_refresh_workers')}
@@ -151,6 +191,17 @@ export function SectionNetwork({
           value={values.routingSessionAffinityTTL}
           onChange={(routingSessionAffinityTTL) => onChange({ routingSessionAffinityTTL })}
           disabled={disabled}
+        />
+        <SelectSetting
+          fieldId="routingSessionAffinityRebindOn"
+          label={t('config_management.visual.additions.routingSessionAffinityRebindOn.label')}
+          description={t('config_management.visual.additions.routingSessionAffinityRebindOn.hint')}
+          value={values.routingSessionAffinityRebindOn}
+          options={rebindOnOptions}
+          disabled={disabled}
+          onChange={(routingSessionAffinityRebindOn) =>
+            onChange({ routingSessionAffinityRebindOn })
+          }
         />
       </SettingList>
 

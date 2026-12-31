@@ -4,7 +4,7 @@
  */
 
 import type { AuthFileItem } from '@/types';
-import { isPluginQuotaFile, resolveAuthProvider } from '@/utils/quota';
+import { isPluginQuotaFile, quotaFamilyOf, resolveAuthProvider } from '@/utils/quota';
 import {
   QUOTA_PROVIDER_TYPES,
   getAuthFileStatusMessage,
@@ -37,7 +37,7 @@ export const resolveAuthFileQuotaType = (
     return 'plugin';
   }
   if (QUOTA_PROVIDER_TYPES.has(provider as QuotaProviderType)) {
-    if (filter !== 'all' && provider !== filter) return null;
+    if (filter !== 'all' && provider !== quotaFamilyOf(filter)) return null;
     return provider as QuotaProviderType;
   }
 

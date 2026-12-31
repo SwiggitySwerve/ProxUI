@@ -10,6 +10,7 @@ import { STORAGE_KEY_AUTH } from '@/utils/constants';
 import { obfuscatedStorage } from '@/services/storage/secureStorage';
 import { apiClient } from '@/services/api/client';
 import { LegacyBackendError, probeLegacyBackend } from '@/services/api/legacyBackendProbe';
+import { useNotificationStore } from './useNotificationStore';
 import { useConfigStore } from './useConfigStore';
 import { useModelsStore } from './useModelsStore';
 import { useQuotaStore } from './useQuotaStore';
@@ -94,7 +95,11 @@ export const useAuthStore = create<AuthStoreState>()(
         const apiBase = normalizeApiBase(credentials.apiBase);
         const managementKey = credentials.managementKey.trim();
         const rememberPassword = credentials.rememberPassword ?? get().rememberPassword ?? false;
-        let revision: number | undefined;
+
+        // A retry with identical credentials still owns a new attempt (and new response events).
+        apiClient.setConfig({ apiBase, managementKey }, { newSession: true });
+        const attempt = apiClient.getConnectionRevision();
+        const isCurrentAttempt = () => attempt === apiClient.getConnectionRevision();
 
         try {
           set({
@@ -107,29 +112,22 @@ export const useAuthStore = create<AuthStoreState>()(
           useModelsStore.getState().clearCache();
           useQuotaStore.getState().clearQuotaCache();
 
-          // 配置 API 客户端
-          apiClient.setConfig({
-            apiBase,
-            managementKey,
-          });
-
           // 测试连接 - 获取配置。只在 v8 路由不存在时诊断旧版后端。
-          revision = apiClient.getConnectionRevision();
           try {
             await useConfigStore.getState().fetchConfig(true);
           } catch (error) {
             if (
               (error as { status?: number })?.status === 404 &&
-              revision === apiClient.getConnectionRevision() &&
+              isCurrentAttempt() &&
               (await probeLegacyBackend(apiBase, managementKey)) &&
-              revision === apiClient.getConnectionRevision()
+              isCurrentAttempt()
             ) {
               throw new LegacyBackendError();
             }
             throw error;
           }
 
-          if (revision !== apiClient.getConnectionRevision()) {
+          if (!isCurrentAttempt()) {
             throw new Error('Connection changed while signing in');
           }
           // 登录成功
@@ -146,7 +144,8 @@ export const useAuthStore = create<AuthStoreState>()(
             localStorage.removeItem('isLoggedIn');
           }
         } catch (error: unknown) {
-          if (revision === apiClient.getConnectionRevision()) set({ connectionStatus: 'error' });
+          // A current 401 may have synchronously logged out. Preserve its original error.
+          if (isCurrentAttempt()) set({ connectionStatus: 'error' });
           throw error;
         }
       },
@@ -154,7 +153,8 @@ export const useAuthStore = create<AuthStoreState>()(
       // 登出
       logout: () => {
         restoreSessionPromise = null;
-        apiClient.setConfig({ apiBase: '', managementKey: '' });
+        useNotificationStore.getState().clearSession();
+        apiClient.setConfig({ apiBase: '', managementKey: '' }, { newSession: true });
         useConfigStore.getState().clearCache();
         useModelsStore.getState().clearCache();
         useQuotaStore.getState().clearQuotaCache();

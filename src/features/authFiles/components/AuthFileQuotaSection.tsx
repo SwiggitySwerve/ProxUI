@@ -205,14 +205,16 @@ export function AuthFileQuotaSection(props: AuthFileQuotaSectionProps) {
         const cacheGeneration = captureQuotaCacheGeneration(file.name, sourceScope.quotaStore);
         setResettingQuota(true);
         try {
-          const data = await resetQuota(file, t);
+          const state = await resetQuota(file, t);
           sourceScope.assertCurrent();
           commitIfQuotaCacheCurrent(cacheGeneration, () => {
             updateQuotaState((prev) => ({
               ...prev,
-              [cacheKey]: adapter.buildSuccessState(data),
+              [cacheKey]: state,
             }));
-            showNotification(t('codex_quota.reset_success', { name }), 'success');
+            if (state.status === 'error')
+              showNotification(state.error ?? t('common.unknown_error'), 'warning');
+            else showNotification(t('codex_quota.reset_success', { name }), 'success');
           });
         } catch (err: unknown) {
           if (!sourceScope.isCurrent()) return;

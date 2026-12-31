@@ -341,7 +341,10 @@ describe('v8 management API contracts', () => {
     expect(form.mock.calls.at(-1)?.[0]).toBe('/oauth/import?provider=vertex');
     expect(await configFileApi.fetchConfigYaml()).toBe('config: yaml');
     expect(raw.mock.calls.at(-1)?.[0]).toBe('/config.yaml');
-    await configFileApi.saveConfigYaml('config: yaml');
+    for (const unsafe of [null, '', '*', 'W/"weak"'])
+      await expect(configFileApi.saveConfigYaml('port: 3', unsafe)).rejects.toThrow('ETag');
+    await configFileApi.saveConfigYaml('config: yaml', '"tag"');
+    expect(put.mock.calls.at(-1)?.[2]).toMatchObject({ headers: { 'If-Match': '"tag"' } });
     expect(put.mock.calls.at(-1)?.slice(0, 2)).toEqual(['/config.yaml', 'config: yaml']);
   });
 });

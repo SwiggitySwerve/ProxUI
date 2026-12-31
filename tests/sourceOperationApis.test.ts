@@ -123,7 +123,8 @@ test('config preview, multi-step mutation and reconciliation use the captured so
   await createConfigFileApi(sessions.captureSource('beta')).fetchConfigYaml();
   await createConfigPatchApi(a).applyConfigPatch(buildConfigPatch(before, next));
   await document.fetchConfigYaml();
-  await document.saveConfigYaml(next);
+  await document.saveConfigYaml(next, '"fixture"');
+  expect(calls.at(-1)?.headers?.['If-Match']).toBe('"fixture"');
   expectOwner([calls[0], ...calls.slice(2)], 'alpha');
   expect(calls.map((call) => [call.method, call.url])).toEqual([
     ['get', '/config.yaml'],
@@ -154,7 +155,7 @@ test('ABA invalidation rejects delayed callbacks, downloads and saves without fa
     () => logs.downloadErrorLog('same.log'),
     () => logs.downloadRequestLogById('same-id'),
     () => document.fetchConfigYaml(),
-    () => document.saveConfigYaml('server: {}'),
+    () => document.saveConfigYaml('server: {}', '"fixture"'),
     () => patch.applyConfigPatch({ patch: { server: { port: 9090 } }, deletions: [] }),
     () => captureSiwcBindingApi(a).cancel('s'),
   ])

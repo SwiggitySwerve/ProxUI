@@ -11,9 +11,12 @@ import type { AuthFileItem } from '@/types';
  * another host. Use `providerOfCredential` where the hub's own provider name matters.
  */
 export function resolveAuthProvider(file: AuthFileItem): string {
-  const provider = providerOfCredential(file);
-  return provider === 'kimi-ai' ? 'kimi' : provider;
+  return quotaFamilyOf(providerOfCredential(file));
 }
+
+/** The same family for a provider key alone, such as an Auth Files filter. */
+export const quotaFamilyOf = (provider: string): string =>
+  provider === 'kimi-ai' ? 'kimi' : provider;
 
 export function isAntigravityFile(file: AuthFileItem): boolean {
   return resolveAuthProvider(file) === 'antigravity';

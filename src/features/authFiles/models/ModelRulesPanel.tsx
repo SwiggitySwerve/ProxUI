@@ -107,6 +107,7 @@ export function ModelRulesPanel({
         </p>
       ) : (
         <ExcludedModelsPicker
+          key={listKey}
           value={draft}
           onChange={setDraft}
           candidates={candidates}

@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import {
+  currentRuleEditorDraft,
   formatExcludedRulesText,
   hasExcludedRule,
   isMatchedByWildcardRule,
@@ -11,6 +12,15 @@ import {
   splitExcludedRules,
   toggleExcludedRule,
 } from '../src/components/excludedModels/excludedModelRules';
+
+test('rule editor retains Enter after normalized feedback, but follows external changes', () => {
+  const draft = { text: 'gpt-*\n', baseRules: [], baseCandidates: [], published: ['gpt-*'] };
+  const firstLine = currentRuleEditorDraft(draft, ['gpt-*'])?.text;
+  expect(firstLine).toBe('gpt-*\n');
+  expect(replaceCustomExcludedRules([], [], firstLine + 'claude-*')).toEqual(['gpt-*', 'claude-*']);
+  expect(currentRuleEditorDraft(draft, ['other-*'])).toBeNull();
+  expect(currentRuleEditorDraft(null, ['gpt-*'])).toBeNull();
+});
 
 describe('normalizeExcludedRules / parseExcludedRulesText', () => {
   test('trims, drops blanks, and removes case-insensitive duplicates', () => {

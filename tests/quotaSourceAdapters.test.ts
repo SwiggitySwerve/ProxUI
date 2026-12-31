@@ -274,8 +274,24 @@ test('Codex reset, cooldown, quota and subscription metadata stay on captured A 
     };
   });
   spies.push(request);
-  const expected = await createCodexQuotaConfig(testQuotaDependencies).fetchQuota(target, t);
-  expect(data).toEqual(expected);
+  const config = createCodexQuotaConfig(testQuotaDependencies);
+  expect(data).toEqual(config.buildSuccessState(await config.fetchQuota(target, t)));
+});
+
+test('a spent Codex reset is never reported as unused when the cooldown or the re-read fails', async () => {
+  forbidSingleton();
+  let cooldownCleared = false;
+  const f = fixture(() => envelope({}, 503));
+  const claims = historyServer(() => ({ ...spent(), event: { cooldownCleared } }));
+  const a = createQuotaAdapters(f.capture('alpha')).codex;
+  for (const error of ['codex_quota.reset_cooldown_failed', 'codex_quota.reset_refresh_failed']) {
+    const state = await a.resetQuota!(file, t);
+    expect(state).toMatchObject({ status: 'error', error });
+    // The held count is gone, so the card cannot offer the next credit before a fresh read.
+    expect(a.canResetQuota!(state)).toBe(false);
+    cooldownCleared = true;
+  }
+  expect(claims).toHaveLength(2);
 });
 
 test('a reset answered after the connection changed, or asked for after it, spends nothing more', async () => {

@@ -294,7 +294,7 @@ export function createCodexQuotaConfig(deps: QuotaDependencies) {
     return authIndex;
   };
 
-  const resetCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQuotaData> => {
+  const resetCodexQuota = async (file: AuthFileItem, t: TFunction): Promise<CodexQuotaState> => {
     const assertConnection = guardConfigConnection();
     const authIndex = await consumeCodexRateLimitResetCredit(file, t);
     try {
@@ -307,9 +307,15 @@ export function createCodexQuotaConfig(deps: QuotaDependencies) {
       }
     } catch {
       // Redemption already succeeded: direct the operator to the existing clear action.
-      throw new Error(t('codex_quota.reset_cooldown_failed'));
+      return config.buildErrorState(t('codex_quota.reset_cooldown_failed'));
     }
-    return fetchCodexQuota(file, t);
+    try {
+      const data = await fetchCodexQuota(file, t);
+      if (!data.rateLimitResetCreditsError) return config.buildSuccessState(data);
+    } catch {
+      // The credit was spent; only the read should be retried.
+    }
+    return config.buildErrorState(t('codex_quota.reset_refresh_failed'));
   };
 
   const config: QuotaProviderData<CodexQuotaState, CodexQuotaData> = {
