@@ -3123,6 +3123,11 @@
       "performance": "耗時趨勢 · ms"
     },
     "legend": "系列",
+    "trend_lines": {
+      "label": "圖表線條",
+      "metric": "按指標",
+      "provider": "按供應商"
+    },
     "trend_help": "各線共用時間軸。每個時間段都可操作，啟用後開啟對應事件。",
     "trend_hint": "懸停或聚焦某個時間以比較數值；啟用可開啟符合的事件。",
     "trend_reference_hint": "懸停某個時間以比較數值。",

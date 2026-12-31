@@ -14,7 +14,11 @@ buckets that hold events, so when coverage is `raw_complete` an absent bucket is
 sums (events, tokens, cost) draw it as zero; durations and TTFT still break the line. With
 partial coverage every absent bucket stays a gap. Series of different sizes or units each get a
 lane with its own scale; only series in one unit share a plot. Each metric has one ink on every
-tab (`AnalyticsPage.module.scss`), never a provider or status colour. A chart drilldown
+tab (`AnalyticsPage.module.scss`), never a provider or status colour. "By provider" splits each
+lane into a line per provider from `provider_timeline`, on that lane's one scale and in the
+provider's ink (`src/features/providers/identity.ts`); dashes join in past two providers.
+prox-usage has no per-provider durations over time, so Performance has no such choice. With
+partial coverage a provider absent from a bucket is a gap. A chart drilldown
 retains all query filters and clears only pagination. Rate inventory is a current configured
 rate reference, including unused/unpriced registrations; it is not historical spend.
 

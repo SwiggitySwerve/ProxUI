@@ -3103,6 +3103,11 @@
       "performance": "Xu hướng thời lượng · ms"
     },
     "legend": "Chuỗi",
+    "trend_lines": {
+      "label": "Đường biểu đồ",
+      "metric": "Theo chỉ số",
+      "provider": "Theo nhà cung cấp"
+    },
     "trend_help": "Các đường dùng chung trục thời gian. Mỗi khoảng thời gian là một nút; kích hoạt để mở sự kiện.",
     "trend_hint": "Di chuột hoặc chọn một thời điểm để so sánh; kích hoạt để mở sự kiện tương ứng.",
     "trend_reference_hint": "Di chuột vào một thời điểm để so sánh giá trị.",

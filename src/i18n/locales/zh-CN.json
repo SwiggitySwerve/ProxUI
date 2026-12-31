@@ -3095,6 +3095,11 @@
       "performance": "耗时趋势 · ms"
     },
     "legend": "系列",
+    "trend_lines": {
+      "label": "图表线条",
+      "metric": "按指标",
+      "provider": "按提供商"
+    },
     "trend_help": "各线共用时间轴。每个时间段都可操作，激活后打开对应事件。",
     "trend_hint": "悬停或聚焦某个时间以比较数值；激活可打开匹配事件。",
     "trend_reference_hint": "悬停某个时间以比较数值。",

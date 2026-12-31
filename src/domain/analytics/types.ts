@@ -90,6 +90,8 @@ export interface AnalyticsProviderBucket {
   cache_creation_tokens: number;
   reasoning_tokens: number;
   total_tokens: number;
+  /** Estimated cost, priced as the timeline's; null when unpriced, absent from older servers. */
+  cost_usd?: number | null;
 }
 
 /** A request's absent measurements are null; aggregate counters are known subtotals. */

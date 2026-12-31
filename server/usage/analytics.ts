@@ -4,7 +4,7 @@ import type { AnalyticsMetrics, AnalyticsResponse } from '../../src/domain/analy
 import { readAnalyticsGroups } from './rollupRead';
 import { HOUR_MS, DAY_MS, type AggregateRow } from './aggregate';
 import { sourceAttribution } from './parity';
-import { analyticsCosts } from './analyticsPricing';
+import { analyticsCosts, providerBucketKey } from './analyticsPricing';
 import { buildRateInventory } from './pricing';
 import { queryFilter, requestPage, type CpampSearchReplay, type Dimension } from './search';
 import { KNOWN_PROVIDERS } from './types';
@@ -309,7 +309,7 @@ export function queryAnalytics(
         group(timeline, row.bucket).add(row);
         group(models, row.model_id).add(row);
         group(providers, row.provider_id).add(row);
-        const split = `${row.provider_id}:${row.bucket}`;
+        const split = providerBucketKey(row.provider_id, row.bucket);
         if (!providerBuckets.has(split))
           providerBuckets.set(split, { provider, bucket: row.bucket, m: new Metrics() });
         providerBuckets.get(split)!.m.add(row);
@@ -335,6 +335,8 @@ export function queryAnalytics(
       for (const [id, metrics] of models) metrics.value.cost = costs.models.get(id)!;
       for (const [id, metrics] of providers) metrics.value.cost = costs.providers.get(id)!;
       for (const [id, metrics] of timeline) metrics.value.cost = costs.buckets.get(id)!;
+      for (const [key, split] of providerBuckets)
+        split.m.value.cost = costs.providerBuckets.get(key)!;
       options.onPhase?.('pricing');
 
       // Selectors ignore provider/model/outcome, while retaining the range and search.
@@ -445,6 +447,7 @@ export function queryAnalytics(
             cache_creation_tokens: m.value.cache_creation_tokens,
             reasoning_tokens: m.value.reasoning_tokens,
             total_tokens: m.value.total_tokens,
+            cost_usd: m.value.cost.usd,
           })),
         providers: breakdown(providers, ranks.providers),
         filter_options: {

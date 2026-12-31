@@ -3097,6 +3097,11 @@
       "performance": "Duration trend · ms"
     },
     "legend": "Series",
+    "trend_lines": {
+      "label": "Graph lines",
+      "metric": "By metric",
+      "provider": "By provider"
+    },
     "trend_help": "Lines share the time axis. Each time bucket is a control; activate one to open its events.",
     "trend_hint": "Hover or focus a time to compare values; activate it to open matching events.",
     "trend_reference_hint": "Hover a time to compare values.",

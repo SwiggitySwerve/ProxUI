@@ -43,7 +43,7 @@ import { browserZone, preferredZone, useDisplayZoneStore, zoneName } from './dis
 import { usePrivacyStore } from '@/stores/usePrivacyStore';
 import { RequestTable } from './RequestTable';
 import { analyticsDays, analyticsTime, analyticsTimeWithZone } from './format';
-import { readAnalyticsUiState, writeAnalyticsUiState } from './uiState';
+import { readAnalyticsUiState, writeAnalyticsUiState, type TrendLines } from './uiState';
 import styles from './AnalyticsPage.module.scss';
 
 // Card counts per view, for loading placeholders that match the loaded layout.
@@ -137,6 +137,7 @@ export function AnalyticsPage() {
   if (days && days !== pickedDays) setPickedDays(days);
   const bucket: AnalyticsBucket =
     buckets.find((value) => value === params.get('bucket')) ?? saved.bucket ?? 'auto';
+  const [lines, setLines] = useState<TrendLines>(saved.lines ?? 'metric');
   const urlProvider = addressProvider(params.get('provider'));
   const start = startingFilters(urlProvider, saved);
   const [anchor, setAnchor] = useState(Date.now);
@@ -175,12 +176,23 @@ export function AnalyticsPage() {
       range,
       days: pickedDays ?? undefined,
       bucket,
+      lines,
       provider: query.provider,
       model: query.model,
       outcome: query.outcome,
       search: query.search,
     });
-  }, [tab, range, pickedDays, bucket, query.provider, query.model, query.outcome, query.search]);
+  }, [
+    tab,
+    range,
+    pickedDays,
+    bucket,
+    lines,
+    query.provider,
+    query.model,
+    query.outcome,
+    query.search,
+  ]);
   const [refresh, setRefresh] = useState(0);
   const [filtersExpanded, setFiltersExpanded] = useState(false);
   const [bucketSelected, setBucketSelected] = useState(false);
@@ -746,6 +758,8 @@ export function AnalyticsPage() {
                 }}
                 onModel={(model) => drilldown({ ...withoutCursor(query), model })}
                 onProvider={(provider) => drilldown({ ...withoutCursor(query), provider })}
+                lines={lines}
+                onLines={setLines}
                 zone={zone}
                 reveal={revealEmails}
                 onShowHourly={() => {

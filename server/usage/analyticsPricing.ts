@@ -67,7 +67,7 @@ interface PricingRow {
 function fold(
   map: Map<string, PricingRow>,
   row: PricingRow,
-  scope: number | null,
+  scope: number | string | null,
   ownsRow = false
 ) {
   // CPAMP model stats omit bucket/provider, timeline adds bucket, provider stats add provider.
@@ -82,12 +82,13 @@ function fold(
   for (const key of Object.keys(row.tokens) as (keyof EventTokens)[])
     existing.tokens[key] += row.tokens[key];
 }
-function add(map: Map<number, AnalyticsCost>, key: number, cost: AnalyticsCost) {
+function add<Key>(map: Map<Key, AnalyticsCost>, key: Key, cost: AnalyticsCost) {
   map.set(
     key,
     combineEstimates(map.get(key) ?? { usd: null, status: 'unpriced', reasons: [] }, cost)
   );
 }
+export const providerBucketKey = (providerId: number, bucket: number) => `${providerId}:${bucket}`;
 export function analyticsCosts(
   rows: readonly AggregatePricingRow[],
   names: ReadonlyMap<number, string>,
@@ -97,6 +98,7 @@ export function analyticsCosts(
   const stats = new Map<string, PricingRow>();
   const timeline = new Map<string, PricingRow>();
   const providerStats = new Map<string, PricingRow>();
+  const providerTimeline = new Map<string, PricingRow>();
   const modelProviders = new Map<number, Set<number>>();
   // Both caches belong to this book snapshot and response. Repeated hourly rows need neither
   // repeated candidate resolution/key serialization nor fresh UTF-8 buffers during sorting.
@@ -147,6 +149,7 @@ export function analyticsCosts(
     // new entries so their later folds cannot mutate another view's token sums.
     fold(timeline, pricing, row.bucket, true);
     fold(providerStats, pricing, row.provider_id);
+    fold(providerTimeline, pricing, providerBucketKey(row.provider_id, row.bucket));
     const providers = modelProviders.get(row.model_id) ?? new Set<number>();
     providers.add(row.provider_id);
     modelProviders.set(row.model_id, providers);
@@ -196,6 +199,12 @@ export function analyticsCosts(
   ))
     add(buckets, row.bucket, estimate(row));
   onPhase?.('pricing-timeline');
+  const providerBuckets = new Map<string, AnalyticsCost>();
+  for (const row of [...providerTimeline.values()].sort((left, right) =>
+    comparePricingRows(left.details, right.details, compare)
+  ))
+    add(providerBuckets, providerBucketKey(row.providerId, row.bucket), estimate(row));
+  onPhase?.('pricing-provider-timeline');
   if (!regroupProviders) {
     // The fallback is ProviderModelStatsWithFilter: calls DESC, ties in its SQL GROUP BY
     // key order (band before tier). prox.go does not re-sort that repository result.
@@ -210,5 +219,5 @@ export function analyticsCosts(
     for (const row of sortedProviders) add(providers, row.providerId, estimate(row));
   }
   onPhase?.('pricing-providers');
-  return { summary, models, providers, buckets };
+  return { summary, models, providers, buckets, providerBuckets };
 }

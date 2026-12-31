@@ -17,11 +17,17 @@ export type AnalyticsUiState = {
   /** The picked days, kept while a preset is shown so Custom opens on them again. */
   days?: CustomDays;
   bucket: AnalyticsBucket;
+  /** What the trend graph's lines are. */
+  lines?: TrendLines;
   provider?: string;
   model?: string;
   outcome: AnalyticsQuery['outcome'];
   search?: string;
 };
+
+/** One line per metric, or each metric's lane split into a line per provider. */
+export const trendLines = ['metric', 'provider'] as const;
+export type TrendLines = (typeof trendLines)[number];
 
 const KEY = 'analyticsPage.uiState';
 const outcomes: readonly AnalyticsQuery['outcome'][] = ['all', 'success', 'failed'];
@@ -48,6 +54,7 @@ export function parseAnalyticsUiState(raw: string | null): Partial<AnalyticsUiSt
     range: saved.range === 'custom' && days ? 'custom' : oneOf(ranges, saved.range),
     days,
     bucket: oneOf(buckets, saved.bucket),
+    lines: oneOf(trendLines, saved.lines),
     provider: text(saved.provider),
     model: text(saved.model),
     outcome: oneOf(outcomes, saved.outcome),
