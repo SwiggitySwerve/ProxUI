@@ -9,7 +9,7 @@ for (const trigger of ['logout', '401']) {
     `${trigger} discards session prompts on the login page`,
     async () => {
       const { chromium } = await import(playwright!);
-      const browser = await chromium.launch({ channel: 'chrome' });
+      const browser = await chromium.launch();
       try {
         const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce' });
         await page.route('**/v8/management/**', (route: { fulfill(o: object): Promise<void> }) =>

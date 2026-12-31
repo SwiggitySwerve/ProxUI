@@ -8,7 +8,7 @@ test.skipIf(!origin || !playwright)(
   'closing a pending preview aborts fetch; an oversized stream stops before EOF but downloads fully',
   async () => {
     const { chromium } = await import(playwright!);
-    const browser = await chromium.launch({ channel: 'chrome' });
+    const browser = await chromium.launch();
     const size = 2 * 1024 * 1024 + 1;
     try {
       const page = await browser.newPage({ locale: 'en-US', reducedMotion: 'reduce' });
