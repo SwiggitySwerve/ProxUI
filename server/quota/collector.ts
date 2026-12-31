@@ -175,6 +175,8 @@ interface InventoryAccount {
   signedInAt: string | null;
   /** Only an explicit true-to-false transition can bring forward an exhausted account's read. */
   quotaBlocked: boolean | null;
+  /** When the hub last completed a request on this account; null if unknown or sign-in is needed. */
+  servedAtMs: number | null;
 }
 
 interface InventoryGroup {
@@ -210,6 +212,8 @@ function collectionSource(source: DeploymentSource): CollectionSource {
 }
 
 const REQUEST_TIMEOUT_MS = 20_000;
+/** An account whose usage stays refused while its requests succeed is not re-read on each one. */
+const RECOVERY_INTERVAL_MS = 15 * 60_000;
 const MAX_RESPONSE_BYTES = 8 * 1024 * 1024;
 // Builders require i18next's branded function; labels are not persisted or exposed here.
 const label = ((key: string) => key) as TFunction;
@@ -280,6 +284,10 @@ function inventory(payload: unknown, provider: PoolProviderId, nowMs: number): I
       quotaBlocked:
         file.requires_sign_in !== true && typeof file.quota_blocked === 'boolean'
           ? file.quota_blocked
+          : null,
+      servedAtMs:
+        file.requires_sign_in !== true && boundedString(file.last_inference_verified_at, 64)
+          ? Date.parse(file.last_inference_verified_at) || null
           : null,
       account: {
         id,
@@ -481,6 +489,11 @@ export function retryAfterMs(response: unknown, nowMs: number): number | null {
   return Number.isFinite(date) && date > nowMs ? date - nowMs : null;
 }
 
+/** The provider turned the account itself away, rather than asking for a slower pace or failing. */
+function isRefusal(response: unknown): boolean {
+  return isRecord(response) && [401, 402, 403].includes(Number(response.status_code));
+}
+
 /** Enumerates each instance once, then collects supported read-only quota observations. */
 export class QuotaCollector {
   private collectionSources: readonly CollectionSource[] = [];
@@ -533,6 +546,14 @@ export class QuotaCollector {
    * that time, neither a collection, a targeted refresh nor a reset claim's check.
    */
   private readonly rateLimitedUntil = new Map<string, number>();
+  /**
+   * Accounts whose usage read the provider refused (401, 402 or 403) since their last good one:
+   * when, until a recovery is acted on, and when one last was.
+   */
+  private readonly refusals = new Map<
+    string,
+    { refusedAtMs: number | null; recoveredAtMs: number | null }
+  >();
   /**
    * Each Claude account's last usage request, by any path (`CLAUDE_READ_SPACING_MS`): when, its
    * place in `claudeReadCount`'s order (0 when restored after a restart), and whether it was read.
@@ -965,6 +986,7 @@ export class QuotaCollector {
       this.latestResets.delete(id);
       this.latestGrantStatus.delete(id);
       this.rateLimitedUntil.delete(id);
+      this.refusals.delete(id);
       this.claudeReads.delete(id);
       this.grantsDroppedAt.delete(id);
       this.resetCreditAttempts.delete(id);
@@ -997,10 +1019,37 @@ export class QuotaCollector {
   private releaseHolds(accountId: string): void {
     this.pollControllers.get(accountId)?.forEach((controller) => controller.abort());
     this.rateLimitedUntil.delete(accountId);
+    this.refusals.delete(accountId);
     this.accountAttempts.delete(accountId);
     this.claudeReads.delete(accountId);
     const exhausted = this.exhaustedPolls.get(accountId);
     if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
+  }
+
+  /**
+   * Whether the hub has served this account since the provider refused its usage read (a lapsed
+   * payment, say). If so, ends the wait a 429 gave the refused account: it can outlast the refusal
+   * by an hour. Read spacing stays, and so does a wait that no refusal came before.
+   */
+  private takeRecovery(accountId: string, servedAtMs: number | null): boolean {
+    const refusal = this.refusals.get(accountId);
+    if (!refusal || refusal.refusedAtMs === null || servedAtMs === null) return false;
+    const nowMs = this.now();
+    if (
+      servedAtMs <= refusal.refusedAtMs ||
+      (refusal.recoveredAtMs !== null && nowMs - refusal.recoveredAtMs < RECOVERY_INTERVAL_MS) ||
+      // A read now would be refused by the spacing, or is running with an answer from before the
+      // recovery: the next sync takes it.
+      this.floorUntil(accountId) > nowMs ||
+      this.pollControllers.has(accountId)
+    ) {
+      return false;
+    }
+    this.refusals.set(accountId, { refusedAtMs: null, recoveredAtMs: nowMs });
+    this.rateLimitedUntil.delete(accountId);
+    const exhausted = this.exhaustedPolls.get(accountId);
+    if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
+    return true;
   }
 
   /** Drops a source's failed-read issue once none of its accounts of that provider still fails. */
@@ -1725,6 +1774,12 @@ export class QuotaCollector {
         this.store.markAccountError(account.id, this.now());
         const waitMs = retryAfterMs(upstream, this.now());
         if (waitMs !== null) this.rateLimitedUntil.set(account.id, this.now() + waitMs);
+        if (isRefusal(upstream)) {
+          this.refusals.set(account.id, {
+            refusedAtMs: this.now(),
+            recoveredAtMs: this.refusals.get(account.id)?.recoveredAtMs ?? null,
+          });
+        }
         const exhausted = this.exhaustedPolls.get(account.id);
         if (exhausted) {
           exhausted.checkAtMs = this.now() + EXHAUSTED_POLL_INTERVAL_MS;
@@ -1736,6 +1791,7 @@ export class QuotaCollector {
     // The account may have left its inventory while the request was in flight. Its rows can be
     // gone, so writing a sample would fail the whole collection; nothing may be stored for it.
     if (!signal.aborted && this.store.isLive(account.id)) {
+      this.refusals.delete(account.id);
       const readingAtMs = samples.length
         ? Math.min(...samples.map((sample) => sample.observedAtMs))
         : undefined;
@@ -2021,7 +2077,7 @@ export class QuotaCollector {
         change.removed.push(...changed.removed);
         change.purged.push(...changed.purged);
         const reread = new Set<string>();
-        for (const { account, signedInAt, quotaBlocked } of accounts) {
+        for (const { account, signedInAt, quotaBlocked, servedAtMs } of accounts) {
           if (quotaBlocked === true) this.quotaBlocked.add(account.id);
           if (quotaBlocked === false && this.quotaBlocked.delete(account.id)) {
             // A lifted hub cooldown is a reason to check usage. Keep the usage endpoint's
@@ -2031,6 +2087,9 @@ export class QuotaCollector {
               exhausted.readAfterSeq = this.claudeReadCount;
               reread.add(account.id);
             }
+          }
+          if (poll && !account.disabled && this.takeRecovery(account.id, servedAtMs)) {
+            reread.add(account.id);
           }
           const before = this.signedInAt.get(account.id);
           this.signedInAt.set(account.id, signedInAt);

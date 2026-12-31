@@ -178,7 +178,8 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   status, retry-after seconds and header names. A 429 with a Retry-After holds that account
   until then: no collection, targeted refresh or claim check reads it (a read queued behind the
   collection that got the 429 included), and its issue stays raised. The hold is in memory: after
-  a restart the first read of an account may get a new 429 and hold. Signing in again ends it. A
+  a restart the first read of an account may get a new 429 and hold. Signing in again ends it, and
+  so does a recovery from a refusal (below). A
   good targeted read drops its provider's failed-read issue once no other account of that provider
   on that source still fails. Two usage reads of one
   Claude account, by any path, are at least 90 s apart (`CLAUDE_READ_SPACING_MS`), across a
@@ -193,6 +194,14 @@ credential UI. The store owns persistence; the collector uses only public APIs.
   and never counts as recovery. A full collection can also detect the change. Only a usage
   read started after recovery can consume that request while the account remains exhausted.
   The next collection takes over if read spacing or Retry-After prevented the read.
+  When a Claude or Codex usage read is refused (401, 402 or 403, such as a lapsed payment) and
+  the hub then completes a request on that account (`last_inference_verified_at` moves past the
+  refusal), inventory sync queues one targeted read and ends any Retry-After still running: a 429
+  given to a refused account can outlast the refusal by an hour. An open page syncs every
+  5 seconds; without one the next collection finds it. Read spacing stays, a 429 that no refusal
+  came before stands, a 429 given to the recovery read stands, and an account that keeps being
+  refused is brought forward at most every 15 minutes (`RECOVERY_INTERVAL_MS`). The refusal is
+  in memory, like the hold it ends.
   Its newest reading stays current for two checks
   (`EXHAUSTED_STALE_MS`), so one failed check is not an error and its burn stays measured.
   Disabled/retired accounts are excluded. A failed inventory cannot look like
