@@ -1,4 +1,4 @@
-import { Fragment, useId, useState } from 'react';
+import { Fragment, useId, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { lineSegments, niceMaximum, smoothPath, timeTicks } from './chartGeometry';
 import {
@@ -16,8 +16,13 @@ export interface TrendSeries {
   label: string;
   /** CSS colour for the line; meaning is fixed per metric across the page. */
   color: string;
-  dash?: 'dashed';
+  dash?: keyof typeof DASH;
   currency?: boolean;
+  /**
+   * Series with the same lane key share that lane and its scale; `name` tells them apart in it.
+   * The legend lists each name once, so a name keeps its colour and dash in every lane.
+   */
+  lane?: { key: string; label: string; name: string };
 }
 export interface TrendPoint {
   at: number;
@@ -28,7 +33,7 @@ const FRAME = { left: 0, right: 1000, top: 10, bottom: 230 };
 const TICKS = [1, 0.75, 0.5, 0.25, 0];
 /** Lanes are short: top, middle and zero. */
 const LANE_TICKS = [1, 0.5, 0];
-const DASH = { dashed: '12 6' };
+const DASH = { dashed: '12 6', dotted: '2 6' };
 
 /**
  * Several timeline series on one time axis. Series of different sizes or units each get a lane
@@ -46,6 +51,7 @@ export function TrendChart({
   area = true,
   onSelect,
   zone = 'UTC',
+  controls,
 }: {
   title: string;
   series: TrendSeries[];
@@ -59,6 +65,8 @@ export function TrendChart({
   onSelect?: (at: number) => void;
   /** The page's time zone for labels and day ticks. */
   zone?: string;
+  /** Choices about this chart, at the end of its header. */
+  controls?: ReactNode;
 }) {
   const { t, i18n } = useTranslation();
   const id = useId();
@@ -67,17 +75,34 @@ export function TrendChart({
   const frame = { ...FRAME, from, to, interval };
   // Axis maxima are rounded so the quarter ticks read as round values.
   const peak = (index: number) => Math.max(0, ...points.map((p) => p.values[index] ?? 0));
-  const shared = niceMaximum(Math.max(0, ...series.map((_, index) => peak(index))));
+  /** The series drawn in each plot: one plot for all, or a lane per metric. */
+  const plots = sharedScale
+    ? [series.map((_, index) => index)]
+    : [...new Set(series.map((s) => s.lane?.key ?? s.key))].map((key) =>
+        series.flatMap((s, index) => ((s.lane?.key ?? s.key) === key ? [index] : []))
+      );
+  const scaleOf = (index: number) =>
+    niceMaximum(Math.max(...plots.find((plot) => plot.includes(index))!.map(peak)));
   const lines = series.map((_, index) =>
     lineSegments(
       points.map((p) => ({ at: p.at, value: p.values[index] })),
       frame,
-      sharedScale ? shared : niceMaximum(peak(index))
+      scaleOf(index)
     )
   );
   const measured = series.map((_, index) => points.some((p) => p.values[index] !== null));
   const single = series.length === 1;
-  const lanes = !single && !sharedScale;
+  const lanes = plots.length > 1;
+  const grouped = series.some((s) => s.lane);
+  const legend = grouped
+    ? series.filter((s, index) => series.findIndex((o) => o.lane?.name === s.lane?.name) === index)
+    : single || lanes
+      ? []
+      : series;
+  const legendMeasured = (entry: TrendSeries) =>
+    series.some(
+      (s, index) => measured[index] && (grouped ? s.lane?.name === entry.lane?.name : s === entry)
+    );
   // Area fill only reads as volume when runs are long; sparse charts keep lines and markers.
   const filled = (index: number) =>
     area && (lanes || index === 0) && lines[index].segments.some((segment) => segment.length > 2);
@@ -92,13 +117,20 @@ export function TrendChart({
   };
   const current = points.find((p) => p.at === inspected);
   const anyMeasured = measured.some(Boolean);
-  /** The series drawn in each plot: one plot for all, or a lane apiece. */
-  const plots = lanes ? series.map((_, index) => [index]) : [series.map((_, index) => index)];
   const ticksOf = lanes ? LANE_TICKS : TICKS;
-  /** Under a lane's name: the value at the inspected time, else where the lane peaked. */
-  const laneNote = (index: number) => {
-    if (!measured[index]) return t('analytics.no_data');
-    if (current) return value(index, current.values[index]);
+  /** Under a lane's name: the values at the inspected time, else where the lane peaked. */
+  const laneNote = (indexes: number[]) => {
+    const known = indexes.filter((index) => measured[index]);
+    if (!known.length) return t('analytics.no_data');
+    if (current)
+      return grouped
+        ? known.map((index) => (
+            <span key={series[index].key} className={styles.laneValue}>
+              {`${series[index].lane!.name} ${analyticsCompact(current.values[index], i18n.language, series[index].currency)}`}
+            </span>
+          ))
+        : value(known[0], current.values[known[0]]);
+    const index = known.reduce((best, other) => (peak(other) > peak(best) ? other : best));
     const top = points.reduce((best, point) =>
       (point.values[index] ?? -Infinity) > (best.values[index] ?? -Infinity) ? point : best
     );
@@ -137,10 +169,10 @@ export function TrendChart({
     <section className={`${styles.panel} ${styles.trend}`} aria-labelledby={id}>
       <div className={styles.trendHeader}>
         <h3 id={id}>{title}</h3>
-        {!single && !lanes && anyMeasured && (
+        {legend.length > 0 && anyMeasured && (
           <ul className={styles.legend} aria-label={t('analytics.legend')}>
-            {series.map((s, index) => (
-              <li key={s.key} data-empty={!measured[index]}>
+            {legend.map((s) => (
+              <li key={s.key} data-empty={!legendMeasured(s)}>
                 <svg viewBox="0 0 24 8" aria-hidden="true">
                   <line
                     x1="2"
@@ -151,12 +183,13 @@ export function TrendChart({
                     strokeDasharray={s.dash ? DASH[s.dash] : undefined}
                   />
                 </svg>
-                {s.label}
-                {!measured[index] && ` · ${t('analytics.no_data')}`}
+                {s.lane?.name ?? s.label}
+                {!legendMeasured(s) && ` · ${t('analytics.no_data')}`}
               </li>
             ))}
           </ul>
         )}
+        {controls}
       </div>
       {points.length === 0 ? (
         <p className={styles.muted}>{t('analytics.empty_chart')}</p>
@@ -178,11 +211,12 @@ export function TrendChart({
                       className={styles.laneHead}
                       style={{
                         ['--lane' as string]: lane,
-                        ['--ink' as string]: series[lead].color,
+                        // Provider lines are named in the legend; the lane itself has no colour.
+                        ['--ink' as string]: grouped ? 'var(--border-hover)' : series[lead].color,
                       }}
                     >
-                      <span>{series[lead].label}</span>
-                      <small>{laneNote(lead)}</small>
+                      <span>{series[lead].lane?.label ?? series[lead].label}</span>
+                      <small>{laneNote(indexes)}</small>
                     </div>
                   )}
                   {/* The axis always keeps its gutter, so plots line up between charts. No measured
@@ -361,7 +395,7 @@ export function TrendChart({
           </div>
           {anyMeasured && (
             <p className={styles.trendScale}>
-              {single
+              {!lanes && !sharedScale
                 ? t('analytics.trend_gaps')
                 : sharedScale
                   ? t('analytics.trend_shared_scale')

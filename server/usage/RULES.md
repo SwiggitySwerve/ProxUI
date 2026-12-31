@@ -679,6 +679,8 @@ separate nightly chain below serializes maintenance before invoking parity.
   Timeline sorts by bucket then `pricingRowLess`. Providers reuse global stats
   when each model has one provider; otherwise they follow the provider query's
   calls-descending order, with ties in its SQL key order (band before tier).
+  `provider_timeline[].cost_usd` reuses the timeline's
+  estimates; only models served by several providers are folded again by provider and bucket.
 - `pricing.ts` exposes separate aggregate/request estimate boundaries over the
   shared money calculation. CPAMP aggregate tokens have no event metadata:
   presence is always unknown, component-reporting flags do not add request-only

@@ -422,6 +422,9 @@ function providerSplit(timeline: AnalyticsResponse['timeline']) {
         given[key] += value;
         part[key] = value;
       }
+      const cost = point.cost.usd;
+      part.cost_usd =
+        cost === null ? null : index === shares.length - 1 ? 0 : cost * (index === 0 ? 0.6 : 0.4);
       return part;
     });
   });

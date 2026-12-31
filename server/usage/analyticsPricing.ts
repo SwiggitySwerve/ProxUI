@@ -67,7 +67,7 @@ interface PricingRow {
 function fold(
   map: Map<string, PricingRow>,
   row: PricingRow,
-  scope: number | null,
+  scope: number | string | null,
   ownsRow = false
 ) {
   // CPAMP model stats omit bucket/provider, timeline adds bucket, provider stats add provider.
@@ -82,12 +82,13 @@ function fold(
   for (const key of Object.keys(row.tokens) as (keyof EventTokens)[])
     existing.tokens[key] += row.tokens[key];
 }
-function add(map: Map<number, AnalyticsCost>, key: number, cost: AnalyticsCost) {
+function add<Key>(map: Map<Key, AnalyticsCost>, key: Key, cost: AnalyticsCost) {
   map.set(
     key,
     combineEstimates(map.get(key) ?? { usd: null, status: 'unpriced', reasons: [] }, cost)
   );
 }
+export const providerBucketKey = (providerId: number, bucket: number) => `${providerId}:${bucket}`;
 export function analyticsCosts(
   rows: readonly AggregatePricingRow[],
   names: ReadonlyMap<number, string>,
@@ -97,7 +98,15 @@ export function analyticsCosts(
   const stats = new Map<string, PricingRow>();
   const timeline = new Map<string, PricingRow>();
   const providerStats = new Map<string, PricingRow>();
+  // Models served by several providers: only their timeline rows need splitting to price them.
+  const sharedTimeline = new Map<string, PricingRow>();
   const modelProviders = new Map<number, Set<number>>();
+  for (const row of rows) {
+    const providers = modelProviders.get(row.model_id) ?? new Set<number>();
+    providers.add(row.provider_id);
+    modelProviders.set(row.model_id, providers);
+  }
+  const shared = (modelId: number) => modelProviders.get(modelId)!.size > 1;
   // Both caches belong to this book snapshot and response. Repeated hourly rows need neither
   // repeated candidate resolution/key serialization nor fresh UTF-8 buffers during sorting.
   const utf8 = new Map<string, Buffer>();
@@ -147,9 +156,8 @@ export function analyticsCosts(
     // new entries so their later folds cannot mutate another view's token sums.
     fold(timeline, pricing, row.bucket, true);
     fold(providerStats, pricing, row.provider_id);
-    const providers = modelProviders.get(row.model_id) ?? new Set<number>();
-    providers.add(row.provider_id);
-    modelProviders.set(row.model_id, providers);
+    if (shared(row.model_id))
+      fold(sharedTimeline, pricing, providerBucketKey(row.provider_id, row.bucket));
   }
   onPhase?.('pricing-fold');
   const estimateAggregate = createAggregateCostEstimator(book);
@@ -179,6 +187,7 @@ export function analyticsCosts(
   const models = new Map<number, AnalyticsCost>();
   const providers = new Map<number, AnalyticsCost>();
   const buckets = new Map<number, AnalyticsCost>();
+  const providerBuckets = new Map<string, AnalyticsCost>();
   const regroupProviders = [...modelProviders.values()].every((set) => set.size === 1);
   for (const row of sortedStats) {
     const cost = estimate(row);
@@ -193,9 +202,18 @@ export function analyticsCosts(
   for (const row of [...timeline.values()].sort(
     (left, right) =>
       left.bucket - right.bucket || comparePricingRows(left.details, right.details, compare)
-  ))
-    add(buckets, row.bucket, estimate(row));
+  )) {
+    const cost = estimate(row);
+    add(buckets, row.bucket, cost);
+    if (!shared(row.details.modelId))
+      add(providerBuckets, providerBucketKey(row.providerId, row.bucket), cost);
+  }
   onPhase?.('pricing-timeline');
+  for (const row of [...sharedTimeline.values()].sort((left, right) =>
+    comparePricingRows(left.details, right.details, compare)
+  ))
+    add(providerBuckets, providerBucketKey(row.providerId, row.bucket), estimate(row));
+  onPhase?.('pricing-provider-timeline');
   if (!regroupProviders) {
     // The fallback is ProviderModelStatsWithFilter: calls DESC, ties in its SQL GROUP BY
     // key order (band before tier). prox.go does not re-sort that repository result.
@@ -210,5 +228,5 @@ export function analyticsCosts(
     for (const row of sortedProviders) add(providers, row.providerId, estimate(row));
   }
   onPhase?.('pricing-providers');
-  return { summary, models, providers, buckets };
+  return { summary, models, providers, buckets, providerBuckets };
 }

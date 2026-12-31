@@ -462,6 +462,40 @@ test('the provider split adds up to the timeline, and models name the providers 
   });
 });
 
+test('each provider bucket is priced, and its costs add up to the timeline and the provider', () => {
+  const f = setup();
+  const HOUR = 3600000;
+  // One model through two providers, so provider costs cannot be taken from the model's.
+  f.insert([
+    event(1),
+    event(2, { provider: 'antigravity', tsMs: BASE + 1 }),
+    event(3, { tsMs: BASE + HOUR }),
+    event(4, {
+      provider: 'codex',
+      model: 'no-rate',
+      billingModel: 'no-rate',
+      requestedModel: 'no-rate',
+      tsMs: BASE + HOUR,
+    }),
+  ]);
+  const response = queryAnalytics(f.db, query(), rateState());
+  const split = response.provider_timeline!;
+  const sum = (parts: typeof split) => parts.reduce((total, p) => total + (p.cost_usd ?? 0), 0);
+  expect(response.summary.cost.usd).toBeGreaterThan(0);
+  for (const point of response.timeline)
+    expect(sum(split.filter((p) => p.bucket_ms === point.bucket_ms))).toBeCloseTo(
+      point.cost.usd!,
+      10
+    );
+  for (const provider of response.providers)
+    expect(sum(split.filter((p) => p.provider === provider.key))).toBeCloseTo(
+      provider.cost.usd ?? 0,
+      10
+    );
+  // No rate is not free.
+  expect(split.find((p) => p.provider === 'codex')!.cost_usd).toBeNull();
+});
+
 test('accounts and routes group by source and auth index, and add up to the summary', () => {
   const f = setup();
   const a = { instance: 'hub-a', authIndex: '7' };

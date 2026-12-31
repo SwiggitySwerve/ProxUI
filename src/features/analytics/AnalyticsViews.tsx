@@ -1,6 +1,11 @@
 import type { ComponentType } from 'react';
 import { useTranslation } from 'react-i18next';
-import type { AnalyticsMetrics, AnalyticsResponse } from '@/domain/analytics/types';
+import type {
+  AnalyticsMetrics,
+  AnalyticsProviderBucket,
+  AnalyticsResponse,
+} from '@/domain/analytics/types';
+import { providerInk } from '@/features/providers/identity';
 import {
   IconAlertTriangle,
   IconBot,
@@ -27,6 +32,7 @@ import { bucketTimeline, lineSegments, smoothPath } from './chartGeometry';
 import { analyticsCompact, analyticsMoney, analyticsNumber, analyticsTimeWithZone } from './format';
 import type { AnalyticsTab } from './queryState';
 import { TrendChart, type TrendSeries } from './TrendChart';
+import { trendLines, type TrendLines } from './uiState';
 import styles from './AnalyticsPage.module.scss';
 
 type Metric =
@@ -127,6 +133,14 @@ const valueOf = (metrics: AnalyticsMetrics, metric: Metric): number | null =>
     : metric === 'priced_calls' || metric === 'unpriced_calls'
       ? (metrics.cost[metric] ?? null)
       : metrics[metric];
+/** What prox-usage splits by provider; it has no per-provider durations over time. */
+const providerValue = (part: AnalyticsProviderBucket, metric: Metric): number | null =>
+  metric === 'cost'
+    ? (part.cost_usd ?? null)
+    : metric === 'calls' || metric.endsWith('_tokens')
+      ? ((part[metric as keyof AnalyticsProviderBucket] as number | undefined) ?? null)
+      : null;
+const DASHES: TrendSeries['dash'][] = [undefined, 'dashed', 'dotted'];
 const isDuration = (metric: Metric) => metric.endsWith('_ms');
 /** Sums: an hour with no retained events really is zero. Durations have no reading then. */
 const additive = (metric: Metric) => !isDuration(metric);
@@ -139,6 +153,8 @@ export function AnalyticsViews({
   onProvider,
   failures,
   onShowHourly,
+  lines = 'metric',
+  onLines,
   zone = 'UTC',
   reveal = false,
 }: {
@@ -151,6 +167,9 @@ export function AnalyticsViews({
   failures?: { onModel: (model: string) => void; onProvider: (provider: string) => void };
   /** Switches the page to hourly buckets, which the hour map needs. */
   onShowHourly: () => void;
+  /** What the trend graph's lines are, where the answer can split them. */
+  lines?: TrendLines;
+  onLines?: (lines: TrendLines) => void;
   /** The page's time zone: day buckets, ticks and labels follow it. */
   zone?: string;
   /** The browser's "Show emails" choice, for account names. */
@@ -177,6 +196,41 @@ export function AnalyticsViews({
     ...trend.map((s) => s.metric),
     ...(tab === 'performance' ? (['p95_ttft_ms'] as const) : []),
   ]);
+  const providerLabel = (provider: string) =>
+    data.providers.find((p) => p.key === provider)?.label ?? provider;
+  const split = tab === 'performance' ? [] : (data.provider_timeline ?? []);
+  // Busiest first, as the token bars list them, so it takes the solid line.
+  const callsOf = (provider: string) => data.providers.find((p) => p.key === provider)?.calls ?? 0;
+  const splitProviders = [...new Set(split.map((part) => part.provider))].sort(
+    (a, b) => callsOf(b) - callsOf(a) || (a < b ? -1 : 1)
+  );
+  const byProvider = lines === 'provider' && splitProviders.length > 0;
+  const inks = splitProviders.map((p) => providerInk(p) ?? 'var(--text-tertiary)');
+  // Two providers in two colours need no dash; more, or a shared colour, do.
+  const dashed = inks.length > 2 || new Set(inks).size < inks.length;
+  const dashes: TrendSeries['dash'][] = [];
+  inks.forEach((ink, index) => {
+    // By rank, moved on while a busier provider in the same ink already has that dash.
+    const from = DASHES.map((_, step) => DASHES[(index + step) % DASHES.length]);
+    const taken = dashes.filter((_, other) => inks[other] === ink);
+    dashes.push(
+      dashed
+        ? from[
+            Math.max(
+              0,
+              from.findIndex((dash) => !taken.includes(dash))
+            )
+          ]
+        : undefined
+    );
+  });
+  // An older server splits everything but cost, which is then unknown, not zero.
+  const splits = (metric: Metric) =>
+    metric !== 'cost' || split.some((part) => part.cost_usd !== undefined);
+  const parts = new Map(split.map((part) => [`${part.bucket_ms}:${part.provider}`, part]));
+  const providerLines = trend.flatMap(({ metric }) =>
+    splitProviders.map((provider, index) => ({ metric, provider, index }))
+  );
   const breakdownMetric = breakdowns[tab];
   // With every outcome shown, Overview's event bars carry their failed part.
   const failureSplit = tab === 'overview' ? failures : undefined;
@@ -356,17 +410,65 @@ export function AnalyticsViews({
           <div className={styles.trendCharts} data-view={tab}>
             <TrendChart
               title={t(`analytics.trend.${tab}`)}
-              series={trend.map(({ metric, dash }) => ({
-                key: metric,
-                label: t(`analytics.metrics.${metric}`),
-                color: METRIC_COLOR[metric] ?? 'var(--primary-color)',
-                dash,
-                currency: metric === 'cost',
-              }))}
+              series={
+                byProvider
+                  ? providerLines.map(({ metric, provider, index }) => ({
+                      key: `${metric}:${provider}`,
+                      label: `${providerLabel(provider)} ${t(`analytics.metrics.${metric}`)}`,
+                      lane: {
+                        key: metric,
+                        label: t(`analytics.metrics.${metric}`),
+                        name: providerLabel(provider),
+                      },
+                      color: inks[index],
+                      dash: dashes[index],
+                      currency: metric === 'cost',
+                    }))
+                  : trend.map(({ metric, dash }) => ({
+                      key: metric,
+                      label: t(`analytics.metrics.${metric}`),
+                      color: METRIC_COLOR[metric] ?? 'var(--primary-color)',
+                      dash,
+                      currency: metric === 'cost',
+                    }))
+              }
+              controls={
+                splitProviders.length > 0 && (
+                  <div
+                    role="group"
+                    aria-label={t('analytics.trend_lines.label')}
+                    className={styles.segmented}
+                  >
+                    {trendLines.map((value) => (
+                      <button
+                        key={value}
+                        type="button"
+                        aria-pressed={lines === value}
+                        onClick={() => onLines?.(value)}
+                      >
+                        {t(`analytics.trend_lines.${value}`)}
+                      </button>
+                    ))}
+                  </div>
+                )
+              }
               points={buckets
                 .filter((bucket) => bucket.present || trend.some(({ metric }) => additive(metric)))
                 .map((bucket) => {
                   const point = byBucket.get(bucket.at);
+                  if (byProvider)
+                    return {
+                      at: bucket.at,
+                      values: providerLines.map(({ metric, provider }) => {
+                        const part = parts.get(`${bucket.at}:${provider}`);
+                        // Quiet only when the range is fully retained, as for a whole bucket.
+                        return part
+                          ? providerValue(part, metric)
+                          : data.coverage.raw_complete && splits(metric)
+                            ? 0
+                            : null;
+                      }),
+                    };
                   return {
                     at: bucket.at,
                     values: trend.map(({ metric }) =>
@@ -379,7 +481,7 @@ export function AnalyticsViews({
               interval={interval}
               sharedScale={tab === 'performance'}
               zone={zone}
-              area={tab !== 'performance'}
+              area={tab !== 'performance' && !byProvider}
               onSelect={onBucket}
             />
             {tab === 'performance' && (
@@ -423,9 +525,7 @@ export function AnalyticsViews({
               interval={interval}
               from={data.from_ms}
               zone={zone}
-              label={(provider) =>
-                data.providers.find((p) => p.key === provider)?.label ?? provider
-              }
+              label={providerLabel}
             />
           )}
           <div className={styles.chartGrid}>

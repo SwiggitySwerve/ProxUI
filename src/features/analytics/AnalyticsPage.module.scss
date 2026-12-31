@@ -567,6 +567,9 @@
     font-weight: 400;
   }
 }
+.laneValue {
+  display: block;
+}
 .trendAxis {
   grid-column: -3;
   grid-row: calc(var(--lane) + 1);
@@ -1156,6 +1159,18 @@
         max-width: none;
         small {
           margin: 0;
+          min-width: 0;
+          overflow: hidden;
+          text-overflow: ellipsis;
+          white-space: nowrap;
+        }
+        // One line however many providers, so lanes never move; the readout below has them all.
+        > span {
+          flex-shrink: 0;
+        }
+        .laneValue {
+          display: inline;
+          margin-right: 10px;
         }
       }
       .trendAxis,

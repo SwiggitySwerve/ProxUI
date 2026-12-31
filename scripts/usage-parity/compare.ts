@@ -39,6 +39,7 @@ const object = (value: unknown): value is JsonObject =>
  */
 const TOLERANCE: [suffix: string, relative: number][] = [
   ['.cost.usd', 1e-9],
+  ['.cost_usd', 1e-9],
   ['.average_latency_ms', 1e-12],
 ];
 export function equalValue(a: unknown, b: unknown, path: string): boolean {
@@ -134,7 +135,8 @@ export interface D5Witness {
   matched?: AnalyticsResponse;
   unpricedMatched?: AnalyticsResponse;
 }
-const COST_PATH = (path: string) => /\.cost(?:\.|$)/.test(path) || path.startsWith('$.rates[');
+const COST_PATH = (path: string) =>
+  /\.cost(?:\.|_usd$|$)/.test(path) || path.startsWith('$.rates[');
 /** Paths where the witness response differs from `from`, keyed for exact value matching. */
 function permittedDifferences(
   expected: AnalyticsResponse | undefined,
@@ -175,12 +177,15 @@ export function compareResponses(
   const a = normalizeResponse(cpamp),
     b = normalizeResponse(prox);
   // D5: CPAMP's expected value is the unpriced replay and Prox's the priced one.
-  const d5 = witness?.priced && witness.unpriced
-    ? permittedDifferences(witness.unpriced, normalizeResponse(witness.priced), COST_PATH)
-    : new Map<string, Difference>();
+  const d5 =
+    witness?.priced && witness.unpriced
+      ? permittedDifferences(witness.unpriced, normalizeResponse(witness.priced), COST_PATH)
+      : new Map<string, Difference>();
   // Search: CPAMP's expected value is the CPAMP-document replay, Prox's the plain replay.
   const plain = witness?.priced ? normalizeResponse(witness.priced) : undefined;
-  const search = plain ? permittedDifferences(witness?.matched, plain) : new Map<string, Difference>();
+  const search = plain
+    ? permittedDifferences(witness?.matched, plain)
+    : new Map<string, Difference>();
   const both = plain
     ? permittedDifferences(witness?.unpricedMatched, plain, COST_PATH)
     : new Map<string, Difference>();
@@ -209,8 +214,5 @@ export function compareResponses(
   });
 }
 export function needsD5Witness(differences: Difference[]) {
-  return differences.some(
-    (d) =>
-      d.class === 'unexplained' && (/\.cost(?:\.|$)/.test(d.path) || d.path.startsWith('$.rates['))
-  );
+  return differences.some((d) => d.class === 'unexplained' && COST_PATH(d.path));
 }

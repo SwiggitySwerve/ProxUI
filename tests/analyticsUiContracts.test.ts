@@ -181,6 +181,7 @@ describe('Analytics remembered view', () => {
       tab: 'tokens',
       range: '7d',
       bucket: 'hour',
+      lines: 'provider',
       provider: 'claude',
       model: 'claude-opus-5-5',
       outcome: 'failed',
@@ -190,6 +191,7 @@ describe('Analytics remembered view', () => {
       tab: 'tokens',
       range: '7d',
       bucket: 'hour',
+      lines: 'provider',
       provider: 'claude',
       model: 'claude-opus-5-5',
       outcome: 'failed',
@@ -197,7 +199,13 @@ describe('Analytics remembered view', () => {
     });
     expect(
       parseAnalyticsUiState(
-        JSON.stringify({ tab: 'admin', range: '90d', bucket: 'minute', provider: 4, search: '' })
+        JSON.stringify({
+          tab: 'admin',
+          range: '90d',
+          bucket: 'minute',
+          lines: 'model',
+          provider: 4,
+        })
       )
     ).toEqual({
       tab: undefined,
