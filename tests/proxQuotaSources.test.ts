@@ -1407,6 +1407,28 @@ describe('fully used accounts and reset claims', () => {
       expect(usageReads(f)).toBe(4);
     });
 
+    test('a fully used account still refused after its recovery read keeps its 30-minute checks', async () => {
+      const f = fixture(['source-a']);
+      f.inventories.set('source-a', verifiedAt(NOW));
+      f.responses.set(usageUrl, fullyUsed);
+      await f.collector.refresh();
+      const { id } = f.store.listAccounts()[0];
+      f.responses.set(usageUrl, refused);
+      f.advance(REFRESH_INTERVAL_MS);
+      await f.collector.refreshAccount(id);
+      f.advance(2 * 60_000);
+      f.inventories.set('source-a', verifiedAt(NOW + REFRESH_INTERVAL_MS + 60_000));
+      const { reread } = await f.collector.syncInventory();
+      expect(reread).toEqual([id]);
+      await f.collector.pollAdded(reread);
+      expect(usageReads(f)).toBe(3);
+      for (let check = 0; check < 2; check += 1) {
+        f.advance(REFRESH_INTERVAL_MS);
+        await f.collector.refresh();
+      }
+      expect(usageReads(f)).toBe(3);
+    });
+
     test('a disabled account, or one that needs sign-in, has not recovered', async () => {
       const f = fixture(['source-a']);
       const { at } = await failing(f, [refused, wait]);

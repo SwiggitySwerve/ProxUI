@@ -1048,7 +1048,7 @@ export class QuotaCollector {
     this.refusals.set(accountId, { refusedAtMs: null, recoveredAtMs: nowMs });
     this.rateLimitedUntil.delete(accountId);
     const exhausted = this.exhaustedPolls.get(accountId);
-    if (exhausted) exhausted.readAfterSeq = this.claudeReadCount;
+    if (exhausted) exhausted.checkAtMs = nowMs;
     return true;
   }
 
