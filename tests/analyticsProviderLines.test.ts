@@ -111,11 +111,13 @@ describe('trend lines by provider', () => {
     expect(legend(render(data)).join()).not.toContain('stroke-dasharray');
   });
 
-  test('two providers in one colour never share a dash', () => {
+  // Gemini and Antigravity share an ink; the ranks are where a plain cycle would repeat a dash.
+  test.each([
+    ['first and fourth', ['gemini', 'claude', 'codex', 'antigravity']],
+    ['third and sixth', ['claude', 'codex', 'gemini', 'xai', 'kimi', 'antigravity']],
+  ])('two providers in one colour never share a dash: %s', (_, ranked) => {
     const data = answer();
     const [part] = data.provider_timeline!;
-    // Gemini and Antigravity share an ink, and rank first and fourth.
-    const ranked = ['gemini', 'claude', 'codex', 'antigravity'];
     data.providers = ranked.map((key, i) => ({
       ...data.providers[0],
       key,
@@ -126,8 +128,8 @@ describe('trend lines by provider', () => {
     const chart = render(data);
     const legend = chart.slice(chart.indexOf('<ul'), chart.indexOf('</ul>'));
     const strokes = [...legend.matchAll(/<line [^>]*>/g)].map(([line]) => line);
-    expect(strokes).toHaveLength(4);
-    expect(new Set(strokes).size).toBe(4);
+    expect(strokes).toHaveLength(ranked.length);
+    expect(new Set(strokes).size).toBe(ranked.length);
   });
 
   test('the cost tab splits its one plot; a server without provider costs shows no invented ones', () => {

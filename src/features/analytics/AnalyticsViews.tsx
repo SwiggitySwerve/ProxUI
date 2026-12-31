@@ -213,7 +213,16 @@ export function AnalyticsViews({
     // By rank, moved on while a busier provider in the same ink already has that dash.
     const from = DASHES.map((_, step) => DASHES[(index + step) % DASHES.length]);
     const taken = dashes.filter((_, other) => inks[other] === ink);
-    dashes.push(dashed ? (from.find((dash) => !taken.includes(dash)) ?? from[0]) : undefined);
+    dashes.push(
+      dashed
+        ? from[
+            Math.max(
+              0,
+              from.findIndex((dash) => !taken.includes(dash))
+            )
+          ]
+        : undefined
+    );
   });
   // An older server splits everything but cost, which is then unknown, not zero.
   const splits = (metric: Metric) =>
