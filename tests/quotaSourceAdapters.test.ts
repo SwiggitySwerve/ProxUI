@@ -16,6 +16,7 @@ import {
 import { parseAnthropicResetGrantStatus } from '@/services/api/claudeResetGrants';
 import { createQuotaStore } from '@/stores/useQuotaStore';
 import { getQuotaCacheKey } from '@/utils/quota/identity';
+import { wasSpent } from '@/features/quotaPool/resetAccounts';
 import {
   CODEX_USAGE_URL,
   CODEX_SUBSCRIPTION_URL,
@@ -292,6 +293,8 @@ test('a spent Codex reset is never reported as unused when the cooldown or the r
     cooldownCleared = true;
   }
   expect(claims).toHaveLength(2);
+  // Every page now treats the server's earlier reading as out of date.
+  expect(wasSpent(String(claims[0].accountId), Date.now() - 60_000)).toBe(true);
 });
 
 test('a reset answered after the connection changed, or asked for after it, spends nothing more', async () => {

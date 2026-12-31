@@ -94,18 +94,29 @@ function areSensitiveReplacementsEqual(
   );
 }
 
-function parseApiKeysText(raw: unknown): string {
-  if (!Array.isArray(raw)) return '';
+type YamlDocument = ReturnType<typeof parseDocument>;
 
-  const keys: string[] = [];
-  for (const item of raw) {
-    const key = typeof item === 'string' ? item.trim() : '';
-    if (key) keys.push(key);
-  }
-  return keys.join('\n');
+/**
+ * A client key as the hub reads it. The hub takes every plain scalar as text, so an unquoted
+ * `00123` is the key "00123", not the number 123. Null when the item is not a key at all.
+ */
+function clientKeyText(doc: YamlDocument, item: unknown): string | null {
+  const node = isAlias(item) ? item.resolve(doc) : item;
+  if (!isScalar(node)) return null;
+  if (typeof node.value === 'string') return node.value.trim();
+  if (node.value === null) return '';
+  return (node.source ?? String(node.value)).trim();
 }
 
-type YamlDocument = ReturnType<typeof parseDocument>;
+function readClientKeys(doc: YamlDocument): string {
+  const node = doc.getIn(['access', 'api-keys'], true);
+  const seq = isAlias(node) ? node.resolve(doc) : node;
+  if (!isSeq(seq)) return '';
+  return seq.items
+    .map((item) => clientKeyText(doc, item))
+    .filter(Boolean)
+    .join('\n');
+}
 type YamlPath = string[];
 
 function docHas(doc: YamlDocument, path: YamlPath): boolean {
@@ -170,6 +181,17 @@ function writeClientKeys(doc: YamlDocument, keys: string[]): void {
   if (!isSeq(seq) || seq.anchor) {
     doc.setIn(path, keys);
     return;
+  }
+  // The editor cannot show such an item, so saving the list would silently drop it.
+  if (seq.items.some((item) => clientKeyText(doc, item) === null))
+    throw new Error('Client keys contain an entry that is not a plain value');
+  for (const item of seq.items) {
+    if (!isScalar(item) || typeof item.value === 'string' || item.value === null) continue;
+    // Keep `00123` as text: a number would be written back as 123, which is another key.
+    item.value = clientKeyText(doc, item);
+    delete item.source;
+    delete item.tag;
+    delete item.format;
   }
 
   // Reserve existing nodes by value first. A deletion can shift every later index;
@@ -1875,7 +1897,7 @@ function parseVisualValuesFromYaml(yamlContent: string): VisualConfigValues {
         : '',
 
     authDir: typeof v8Oauth?.['auth-dir'] === 'string' ? v8Oauth?.['auth-dir'] : '',
-    apiKeysText: parseApiKeysText(asRecord(parsed.access)?.['api-keys']),
+    apiKeysText: readClientKeys(document),
     pluginsEnabled: readConfigBoolean(plugins?.enabled, false),
     pluginStoreSources: parseStringList(plugins?.['store-sources']),
     pluginStoreAuth: parsePluginStoreAuthRules(plugins?.['store-auth']),

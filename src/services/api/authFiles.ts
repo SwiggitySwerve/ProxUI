@@ -4,6 +4,7 @@
 
 import { notifyAuthFilesChanged } from '@/features/authFiles/authFilesEvents';
 import { apiClient } from './client';
+import { strongConfigTag } from './configEtag';
 import { createConfigValueApi, guardConfigConnection } from './configValue';
 import type { ManagementTransport, SourceSession } from './sourceSession';
 import { isRecord } from '@/utils/helpers';
@@ -542,6 +543,8 @@ export interface AuthFileCooldownResetResponse {
   models: string[];
 }
 
+const configurationConflict = () => new Error('The configuration changed; refresh and try again.');
+
 type OauthMapWrites = Map<string, Promise<void>>;
 
 // A session can have several API facades, but only one writer per OAuth map.
@@ -613,8 +616,14 @@ function buildAuthFilesApi(
     if (!key) throw new Error('Invalid OAuth provider');
     return queueOauthMapWrite(path, async () => {
       const assertConnection = captureGuard();
-      const current = await getConfigValue<unknown>(path, {});
+      // A missing map answers 404 without a tag, so read the map and its tag from one config.
+      const { data, headers } = await transport.getRaw('/config');
       assertConnection();
+      const etag = strongConfigTag(headers.etag);
+      if (!etag) throw configurationConflict();
+      const oauth: unknown = isRecord(data) ? (data.oauth ?? {}) : null;
+      if (!isRecord(oauth)) throw new Error('Invalid OAuth configuration');
+      const current: unknown = oauth[path.slice(path.lastIndexOf('/') + 1)];
       if (current != null && !isRecord(current)) throw new Error('Invalid OAuth configuration map');
       // v8 reads preserve YAML key spelling. The UI groups normalized providers, so
       // remove every spelling of this provider, preserving unrelated entries verbatim.
@@ -629,7 +638,12 @@ function buildAuthFilesApi(
           writable: true,
         });
       }
-      await transport.put(path, next);
+      try {
+        await transport.put(path, next, { headers: { 'If-Match': etag } });
+      } catch (error) {
+        if (isRecord(error) && error.status === 412) throw configurationConflict();
+        throw error;
+      }
     });
   }
 

@@ -54,12 +54,16 @@ export function poolResetReasonKey(blocker: AccountResetBlocker | null): string 
 
 // This tab's attempts stay separate from the server's last collection.
 const spentAt = new Map<string, number>();
-export const markSpent = (accountId: string) => spentAt.set(accountId, Date.now());
-export const wasSpent = (accountId: string, observedAtMs: number) =>
-  (spentAt.get(accountId) ?? 0) > observedAtMs;
+/** One key per account on every page: a migrated account's stored id differs from its source id. */
+export const spentKey = (account: Pick<PoolAccount, 'id' | 'sourceAccountId'>) =>
+  account.sourceAccountId ?? account.id;
+export const markSpent = (key: string, atMs = Date.now()) =>
+  spentAt.set(key, Math.max(atMs, spentAt.get(key) ?? 0));
+export const wasSpent = (key: string, observedAtMs: number) =>
+  (spentAt.get(key) ?? 0) > observedAtMs;
 /** This tab asked for one of the account's resets, and no reading since says how it went. */
-export const isSpent = (account: Pick<PoolAccount, 'id' | 'resets'>) =>
-  !!account.resets && wasSpent(account.id, account.resets.observedAtMs);
+export const isSpent = (account: Pick<PoolAccount, 'id' | 'sourceAccountId' | 'resets'>) =>
+  !!account.resets && wasSpent(spentKey(account), account.resets.observedAtMs);
 
 export function poolResetStatus(
   resets: AccountResets | null,

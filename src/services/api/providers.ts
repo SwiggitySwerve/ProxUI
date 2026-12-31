@@ -1,3 +1,4 @@
+import { strongConfigTag } from './configEtag';
 import { useAuthStore } from '@/stores/useAuthStore';
 import { apiClient } from './client';
 import type { ManagementTransport, SourceSession } from './sourceSession';
@@ -397,15 +398,6 @@ const findOpenAISource = (groups: Record<string, unknown>[], source?: ProviderSo
   return locateProviderGroup(groups, source);
 };
 
-/**
- * The hub's tag is a hash of the config file and it only accepts the strong form, but nginx marks
- * it weak (`W/`) whenever it compresses the answer. The hash still names the same config.
- */
-const strongConfigTag = (value: unknown): string => {
-  const tag = typeof value === 'string' ? value.trim().replace(/^W\//, '') : '';
-  if (!tag) throw conflict();
-  return tag;
-};
 const nextGroupName = (groups: Record<string, unknown>[], family: ProviderFamily) => {
   const names = new Set(groups.map((g) => g.name));
   let number = groups.length + 1;
@@ -467,6 +459,7 @@ function buildProvidersApi(transport: ManagementTransport, captureGuard: () => (
     const response = await transport.getRaw('/config');
     assertCurrent();
     const etag = strongConfigTag(response.headers.etag);
+    if (!etag) throw conflict();
     await putGroups(family, change(readProviderGroups(response.data, family)), etag);
     assertCurrent();
   };

@@ -34,7 +34,7 @@ import { getQuotaCacheKey } from '@/utils/quota/identity';
 import { formatQuotaResetTime } from '@/utils/quota/formatters';
 import { formatRelativeInstant } from '@/utils/quota/relativeTime';
 import { formatReadTime } from '@/features/quota/quotaFreshness';
-import { heldResets, poolSourceAccountId } from './resetAccounts';
+import { heldResets, isSpent, poolSourceAccountId } from './resetAccounts';
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
@@ -83,7 +83,8 @@ export function serverClaudeState(account: ServerAccount, t: TFunction): ClaudeQ
 }
 
 export function serverCodexState(account: ServerAccount, t: TFunction): CodexQuotaState {
-  const resets = account.resets;
+  // A reading from before this tab's spend still counts that credit: offer none until a newer one.
+  const resets = isSpent(account) ? null : account.resets;
   return {
     status: 'success',
     windows: account.windows.map((window) => codexWindow(window, t)),

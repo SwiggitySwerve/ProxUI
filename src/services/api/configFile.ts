@@ -3,6 +3,7 @@
  */
 
 import { apiClient } from './client';
+import { strongConfigTag } from './configEtag';
 import type { SourceSession, ManagementTransport } from './sourceSession';
 
 function buildConfigFileApi(client: ManagementTransport) {
@@ -12,8 +13,7 @@ function buildConfigFileApi(client: ManagementTransport) {
       headers: { Accept: 'application/yaml, text/yaml, text/plain' },
     });
     const data: unknown = response.data;
-    const etag: unknown = response.headers?.etag;
-    return { yaml: String(data ?? ''), etag: typeof etag === 'string' ? etag : null };
+    return { yaml: String(data ?? ''), etag: strongConfigTag(response.headers?.etag) };
   }
 
   return {
@@ -25,10 +25,11 @@ function buildConfigFileApi(client: ManagementTransport) {
 
     async saveConfigYaml(content: string, etag: string | null): Promise<void> {
       // Require one strong entity tag, never an unconditional write or If-Match: *.
-      if (!etag || !/^"[^"\s]*"$/.test(etag)) throw new Error('Missing or invalid config ETag');
+      const tag = strongConfigTag(etag);
+      if (!tag) throw new Error('Missing or invalid config ETag');
       await client.put('/config.yaml', content, {
         headers: {
-          'If-Match': etag,
+          'If-Match': tag,
           'Content-Type': 'application/yaml',
           Accept: 'application/json, text/plain, */*',
         },

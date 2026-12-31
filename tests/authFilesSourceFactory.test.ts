@@ -29,11 +29,21 @@ function fixture(
   // Restore the global default immediately; these tests never use a network adapter.
   axios.defaults.adapter = async (config) => {
     calls.push(config);
+    // Map writes read both OAuth maps from the whole config, with its tag.
+    const data =
+      config.url === '/config'
+        ? {
+            oauth: {
+              'model-alias': await respond({ ...config, url: ALIASES }),
+              'excluded-models': await respond({ ...config, url: EXCLUDED }),
+            },
+          }
+        : await respond(config);
     return {
-      data: await respond(config),
+      data,
       status: 200,
       statusText: 'OK',
-      headers: {},
+      headers: { etag: '"fixture"' },
       config,
     };
   };
@@ -298,7 +308,7 @@ describe('source-bound auth files', () => {
     try {
       await second.api.saveOauthExcludedModels('gemini', ['three']);
       await first.api.saveOauthModelAlias('claude', [{ name: 'a', alias: 'b' }]);
-      expect(first.calls.filter((call) => call.url === EXCLUDED)).toHaveLength(2);
+      expect(first.calls.filter((call) => call.url === EXCLUDED)).toHaveLength(1);
       expect(second.calls.map((call) => call.method)).toEqual(['get', 'put']);
     } finally {
       release.resolve();

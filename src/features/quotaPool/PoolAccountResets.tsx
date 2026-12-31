@@ -27,6 +27,7 @@ import {
   heldResets,
   poolResetStatus,
   markSpent,
+  spentKey,
   wasSpent,
   type ResetKindCount,
 } from './resetAccounts';
@@ -242,7 +243,7 @@ export function PoolAccountResets(props: Props) {
   const resets = props.account.resets;
   if (!resets) return <ResetFact {...props} spent={false} />;
   const source = registry.sources.find((view) => view.source.instanceId === props.instanceId);
-  const spent = wasSpent(props.account.id, resets.observedAtMs);
+  const spent = wasSpent(spentKey(props.account), resets.observedAtMs);
   const status = poolResetStatus(resets, props.provider, spent)!;
   if (
     resets.available > 0 &&
@@ -308,14 +309,14 @@ function SourceResetAction({
       file={file}
       session={session}
       source={owner}
-      accountId={account.id}
+      accountId={spentKey(account)}
     />
   ) : (
     <CodexResetAction
       {...fact}
       file={file}
       session={session}
-      accountId={account.id}
+      accountId={spentKey(account)}
       early={early}
     />
   );

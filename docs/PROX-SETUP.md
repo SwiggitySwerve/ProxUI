@@ -4,6 +4,9 @@ This is a fork of [CLI Proxy API Management Center](https://github.com/router-fo
 independent of CPA-Manager-Plus at `usage.swervelab.xyz`. Upstream is MIT licensed;
 keep its license and attribution. Forked at `64b4f5aed19b8f791eb21eb9e785ea379ea05b44`; upstream
 `main` was last merged at `e5eb4fe63ad8a2a20d13022e13e6dc4d386ac07b` (21 Nov 2026).
+Upstream commits after that, through `98adea3111c90721ad458d7c9b547376e2829b9e` (21 Dec 2026), were
+reviewed one by one on 31 Dec 2026 and only a selection was adapted; the pull request lists what was
+taken and why the rest was not. Start the next review after that commit.
 
 The upstream navigation matches the supplied ProxUI screenshot, including Quota
 Management, Quick Start, Auth Files, Plugin Store, and Management Center Info.

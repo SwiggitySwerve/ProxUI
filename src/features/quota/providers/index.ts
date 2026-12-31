@@ -8,7 +8,7 @@
 import type { ComponentType } from 'react';
 import type { PoolProviderId } from '@/domain/quotaPool/types';
 import { refreshPoolAccountAfterReset } from '@/features/quotaPool/accountSync';
-import { poolSourceAccountId } from '@/features/quotaPool/resetAccounts';
+import { markSpent, poolSourceAccountId } from '@/features/quotaPool/resetAccounts';
 import { normalizeAuthIndex } from '@/utils/authIndex';
 import { AnthropicResetGrantUnknownOutcome } from '@/services/api/claudeResetGrants';
 import type { SourceOwner } from '@/services/api/sourceSession';
@@ -142,6 +142,7 @@ function serverCodexReset(
     open.delete(accountId);
     if (result.outcome !== 'reset' && result.outcome !== 'already_redeemed')
       throw new Error(t('codex_quota.reset_not_confirmed'));
+    markSpent(accountId, result.event.settledAtMs ?? undefined);
     // The credit is spent; direct the operator to the existing clear action if the hub kept it.
     if (result.event.cooldownCleared === false)
       return config.buildErrorState(t('codex_quota.reset_cooldown_failed'));
