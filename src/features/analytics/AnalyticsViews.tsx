@@ -208,6 +208,16 @@ export function AnalyticsViews({
   const inks = splitProviders.map((p) => providerInk(p) ?? 'var(--text-tertiary)');
   // Two providers in two colours need no dash; more, or a shared colour, do.
   const dashed = inks.length > 2 || new Set(inks).size < inks.length;
+  const dashes: TrendSeries['dash'][] = [];
+  inks.forEach((ink, index) => {
+    // By rank, moved on while a busier provider in the same ink already has that dash.
+    const from = DASHES.map((_, step) => DASHES[(index + step) % DASHES.length]);
+    const taken = dashes.filter((_, other) => inks[other] === ink);
+    dashes.push(dashed ? (from.find((dash) => !taken.includes(dash)) ?? from[0]) : undefined);
+  });
+  // An older server splits everything but cost, which is then unknown, not zero.
+  const splits = (metric: Metric) =>
+    metric !== 'cost' || split.some((part) => part.cost_usd !== undefined);
   const parts = new Map(split.map((part) => [`${part.bucket_ms}:${part.provider}`, part]));
   const providerLines = trend.flatMap(({ metric }) =>
     splitProviders.map((provider, index) => ({ metric, provider, index }))
@@ -402,7 +412,7 @@ export function AnalyticsViews({
                         name: providerLabel(provider),
                       },
                       color: inks[index],
-                      dash: dashed ? DASHES[index % DASHES.length] : undefined,
+                      dash: dashes[index],
                       currency: metric === 'cost',
                     }))
                   : trend.map(({ metric, dash }) => ({
@@ -445,7 +455,7 @@ export function AnalyticsViews({
                         // Quiet only when the range is fully retained, as for a whole bucket.
                         return part
                           ? providerValue(part, metric)
-                          : data.coverage.raw_complete
+                          : data.coverage.raw_complete && splits(metric)
                             ? 0
                             : null;
                       }),

@@ -98,8 +98,15 @@ export function analyticsCosts(
   const stats = new Map<string, PricingRow>();
   const timeline = new Map<string, PricingRow>();
   const providerStats = new Map<string, PricingRow>();
-  const providerTimeline = new Map<string, PricingRow>();
+  // Models served by several providers: only their timeline rows need splitting to price them.
+  const sharedTimeline = new Map<string, PricingRow>();
   const modelProviders = new Map<number, Set<number>>();
+  for (const row of rows) {
+    const providers = modelProviders.get(row.model_id) ?? new Set<number>();
+    providers.add(row.provider_id);
+    modelProviders.set(row.model_id, providers);
+  }
+  const shared = (modelId: number) => modelProviders.get(modelId)!.size > 1;
   // Both caches belong to this book snapshot and response. Repeated hourly rows need neither
   // repeated candidate resolution/key serialization nor fresh UTF-8 buffers during sorting.
   const utf8 = new Map<string, Buffer>();
@@ -149,10 +156,8 @@ export function analyticsCosts(
     // new entries so their later folds cannot mutate another view's token sums.
     fold(timeline, pricing, row.bucket, true);
     fold(providerStats, pricing, row.provider_id);
-    fold(providerTimeline, pricing, providerBucketKey(row.provider_id, row.bucket));
-    const providers = modelProviders.get(row.model_id) ?? new Set<number>();
-    providers.add(row.provider_id);
-    modelProviders.set(row.model_id, providers);
+    if (shared(row.model_id))
+      fold(sharedTimeline, pricing, providerBucketKey(row.provider_id, row.bucket));
   }
   onPhase?.('pricing-fold');
   const estimateAggregate = createAggregateCostEstimator(book);
@@ -182,6 +187,7 @@ export function analyticsCosts(
   const models = new Map<number, AnalyticsCost>();
   const providers = new Map<number, AnalyticsCost>();
   const buckets = new Map<number, AnalyticsCost>();
+  const providerBuckets = new Map<string, AnalyticsCost>();
   const regroupProviders = [...modelProviders.values()].every((set) => set.size === 1);
   for (const row of sortedStats) {
     const cost = estimate(row);
@@ -196,11 +202,14 @@ export function analyticsCosts(
   for (const row of [...timeline.values()].sort(
     (left, right) =>
       left.bucket - right.bucket || comparePricingRows(left.details, right.details, compare)
-  ))
-    add(buckets, row.bucket, estimate(row));
+  )) {
+    const cost = estimate(row);
+    add(buckets, row.bucket, cost);
+    if (!shared(row.details.modelId))
+      add(providerBuckets, providerBucketKey(row.providerId, row.bucket), cost);
+  }
   onPhase?.('pricing-timeline');
-  const providerBuckets = new Map<string, AnalyticsCost>();
-  for (const row of [...providerTimeline.values()].sort((left, right) =>
+  for (const row of [...sharedTimeline.values()].sort((left, right) =>
     comparePricingRows(left.details, right.details, compare)
   ))
     add(providerBuckets, providerBucketKey(row.providerId, row.bucket), estimate(row));

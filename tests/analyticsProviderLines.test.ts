@@ -111,11 +111,33 @@ describe('trend lines by provider', () => {
     expect(legend(render(data)).join()).not.toContain('stroke-dasharray');
   });
 
+  test('two providers in one colour never share a dash', () => {
+    const data = answer();
+    const [part] = data.provider_timeline!;
+    // Gemini and Antigravity share an ink, and rank first and fourth.
+    const ranked = ['gemini', 'claude', 'codex', 'antigravity'];
+    data.providers = ranked.map((key, i) => ({
+      ...data.providers[0],
+      key,
+      label: key,
+      calls: 9 - i,
+    }));
+    data.provider_timeline = ranked.map((provider) => ({ ...part, provider }));
+    const chart = render(data);
+    const legend = chart.slice(chart.indexOf('<ul'), chart.indexOf('</ul>'));
+    const strokes = [...legend.matchAll(/<line [^>]*>/g)].map(([line]) => line);
+    expect(strokes).toHaveLength(4);
+    expect(new Set(strokes).size).toBe(4);
+  });
+
   test('the cost tab splits its one plot; a server without provider costs shows no invented ones', () => {
     const data = answer();
     expect(table(render(data, 'cost')).rows.flat().join()).toContain('$');
     data.provider_timeline!.forEach((p) => delete p.cost_usd);
-    expect(table(render(data, 'cost')).rows.flat().join()).not.toContain('$');
+    for (const complete of [false, true]) {
+      data.coverage.raw_complete = complete;
+      expect(table(render(data, 'cost')).rows.flat().join()).not.toContain('$');
+    }
   });
 
   test('the switch appears only where the answer can split the graph', () => {
